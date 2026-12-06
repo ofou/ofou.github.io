@@ -1413,7 +1413,7 @@ def contact_page() -> str:
     e.preventDefault();
     const d = new FormData(f);
     const subject = encodeURIComponent("[olivares.cl] " + (d.get("subject") || "Hello"));
-    const body = encodeURIComponent(d.get("body") + "\n\n— " + d.get("name") + " (" + d.get("email") + ")");
+    const body = encodeURIComponent(d.get("body") + "\\n\\n— " + d.get("name") + " (" + d.get("email") + ")");
     window.location.href = "mailto:omar@olivares.cl?subject=" + subject + "&body=" + body;
     const n = document.getElementById("contact-note");
     n.textContent = "Your mail client should be open with the message ready to send.";
