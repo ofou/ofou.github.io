@@ -1,0 +1,1270 @@
+/* field.css — plates, and the live field behind them.
+
+   The home page is a deck of slides; every other page opens with one
+   (page_plate() in build.py). States, in this order:
+
+   1. Plain column (no JS, no WebGL, or field.js failed). Slides are
+      ordinary sections and headers in the usual measure, and captions
+      that only describe the live figures stand down.
+   2. html.field-js body.deck — the deck. Every slide fills the viewport,
+      the words sit on one side and the field (a fixed canvas behind
+      everything) draws the figure on the other. Words reveal on arrival.
+   3. The deck on a phone: the figure takes the top of the screen and the
+      words come up underneath it.
+   4. html.field-js .slide--page — a page's title slide: title on the
+      left in the column, the figure in a stage to its right (above it on
+      narrower screens), settling into the paper as you scroll on.
+
+   The class is .slide, not .plate: .plate is already the wide-figure
+   tier in style.css. Behaviour lives in field.js. */
+
+:root {
+  --deck-gutter: clamp(1.5rem, 6vw, 7rem);
+  --deck-copy: 34rem;
+  --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
+  --ease-in-out: cubic-bezier(0.65, 0, 0.35, 1);
+}
+
+/* ---------- 1. plain column ---------- */
+
+.stage,
+.rail,
+.scroll-cue,
+.beat-chip {
+  display: none;
+}
+
+.slide {
+  margin: 0 0 3.6rem;
+}
+
+.slide .kicker {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  margin: 0 0 1rem;
+  font-family: var(--mono);
+  font-size: 0.7rem;
+  line-height: 1;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+  color: var(--mute);
+}
+
+.slide .kicker-num {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.75rem;
+  color: var(--accent);
+}
+
+.slide .kicker-num::after {
+  content: "";
+  width: 1.8rem;
+  height: 1px;
+  background: currentColor;
+  opacity: 0.6;
+}
+
+.slide .clock {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.75rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.slide .clock:empty {
+  display: none;
+}
+
+.slide .clock::before {
+  content: "";
+  width: 0.36rem;
+  height: 0.36rem;
+  border-radius: 50%;
+  background: var(--accent);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .slide .clock::before {
+    animation: deck-live 2.4s ease-in-out infinite;
+  }
+}
+
+@keyframes deck-live {
+  0%,
+  100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.25;
+  }
+}
+
+/* Heading words are wrapped for the reveal; at rest they are just text. */
+.slide .w,
+.slide .w > span {
+  display: inline-block;
+}
+
+/* Captions in the column would describe figures that are not drawn. */
+.slide-fig figcaption {
+  display: none;
+}
+
+.slide-fig {
+  margin: 0;
+}
+
+.slide-fig:not(:has(img)) {
+  display: none;
+}
+
+/* Without the field the photograph sits beside the hello, as it always
+   did, instead of floating down into the next plate. */
+html:not(.field-js) .slide {
+  display: flow-root;
+}
+
+/* The section rule moves up from the heading to the plate, so it falls
+   above the kicker rather than between the kicker and its heading. */
+html:not(.field-js) .slide + .slide {
+  margin-inline: calc(-1 * var(--hang-l) / 2);
+  padding: 1.5rem calc(var(--hang-l) / 2) 0;
+  border-top: 1px solid var(--rule-fine);
+}
+
+html:not(.field-js) .slide h2 {
+  margin-inline: 0;
+  padding-inline: 0;
+  padding-top: 0;
+  border-top: 0;
+}
+
+html:not(.field-js) .slide--hero:has(.avatar) {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 8.5rem;
+  column-gap: 1.8rem;
+  align-items: start;
+}
+
+html:not(.field-js) .slide--hero .slide-copy {
+  grid-column: 1;
+  grid-row: 1;
+}
+
+html:not(.field-js) .slide--hero .slide-fig {
+  grid-column: 2;
+  grid-row: 1;
+  margin-top: 2.4rem;
+}
+
+html:not(.field-js) .slide--hero .avatar {
+  float: none;
+  margin: 0;
+}
+
+@media (max-width: 34rem) {
+  html:not(.field-js) .slide--hero:has(.avatar) {
+    grid-template-columns: minmax(0, 1fr) 5.5rem;
+    column-gap: 1.1rem;
+  }
+
+  html:not(.field-js) .slide--hero .avatar {
+    width: 5.5rem;
+    height: 5.5rem;
+  }
+}
+
+/* Big numerals. */
+.slide .stats {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 1.1rem 0;
+  margin: 1.8rem 0 0;
+}
+
+.slide .stat {
+  display: flex;
+  flex-direction: column;
+  padding-right: 1.5rem;
+  margin-right: 1.5rem;
+  border-right: 1px solid var(--rule-fine);
+}
+
+.slide .stat:last-child {
+  padding-right: 0;
+  margin-right: 0;
+  border-right: 0;
+}
+
+.slide .stat b {
+  display: inline-grid;
+  font-family: "Hind", "Segoe UI", Verdana, sans-serif;
+  font-weight: 700;
+  font-size: clamp(2rem, 3.1vw, 2.8rem);
+  line-height: 1;
+  letter-spacing: -0.02em;
+  font-variant-numeric: lining-nums tabular-nums;
+  color: var(--ink);
+}
+
+/* While a numeral counts up, its final text holds the width. */
+.slide .stat b > .n,
+.slide .stat b::after {
+  grid-area: 1 / 1;
+}
+
+.slide .stat b[data-final]::after {
+  content: attr(data-final);
+  visibility: hidden;
+}
+
+.slide .stat-label {
+  max-width: 11rem;
+  margin-top: 0.55rem;
+  font-family: var(--mono);
+  font-size: 0.66rem;
+  line-height: 1.35;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--mute);
+}
+
+/* Numbered list in "What I work on": mono numerals on hairlines. */
+.slide ol {
+  list-style: none;
+  counter-reset: deck;
+  padding: 0;
+  margin: 0 0 1.4rem;
+  border-top: 1px solid var(--rule-fine);
+}
+
+.slide ol > li {
+  counter-increment: deck;
+  display: grid;
+  grid-template-columns: 2.4rem 1fr;
+  align-items: baseline;
+  margin: 0;
+  padding: 0.55rem 0;
+  border-bottom: 1px solid var(--rule-fine);
+}
+
+.slide ol > li::before {
+  content: counter(deck, decimal-leading-zero);
+  font-family: var(--mono);
+  font-size: 0.68rem;
+  letter-spacing: 0.1em;
+  color: var(--accent);
+}
+
+/* Latest writing. */
+.deck-list {
+  list-style: none;
+  padding: 0;
+  margin: 1.4rem 0 1.1rem;
+  border-top: 1px solid var(--rule-fine);
+}
+
+.deck-list li {
+  margin: 0;
+  border-bottom: 1px solid var(--rule-fine);
+}
+
+.deck-list a {
+  display: grid;
+  gap: 0.3rem;
+  padding: 0.75rem 0;
+  text-decoration: none;
+}
+
+.deck-list .post-title {
+  font-size: 1.08em;
+  line-height: 1.3;
+  transition:
+    color 0.25s ease,
+    transform 0.5s var(--ease-out);
+}
+
+.deck-list .post-meta {
+  font-family: var(--mono);
+  font-size: 0.64rem;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--mute);
+}
+
+.deck-list a:hover .post-title {
+  color: var(--accent);
+  transform: translateX(0.35rem);
+}
+
+.deck-more,
+.deck-social {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem 1.2rem;
+  font-family: var(--mono);
+  font-size: 0.7rem;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+}
+
+/* Contact. */
+.deck-cta {
+  margin: 1.6rem 0 1.2rem;
+}
+
+.deck-mail {
+  font-family: "Hind", "Segoe UI", Verdana, sans-serif;
+  font-weight: 700;
+  font-size: clamp(1.7rem, 3.4vw, 2.9rem);
+  line-height: 1.1;
+  letter-spacing: -0.02em;
+  font-variant-numeric: lining-nums;
+  color: var(--ink);
+  text-decoration: none;
+  background-image: linear-gradient(var(--accent), var(--accent));
+  background-repeat: no-repeat;
+  background-position: 0 100%;
+  background-size: 100% 2px;
+  padding-bottom: 0.08em;
+  transition:
+    color 0.25s ease,
+    background-size 0.6s var(--ease-out);
+}
+
+.deck-mail:hover {
+  color: var(--accent);
+  background-size: 100% 0.5em;
+  background-image: linear-gradient(
+    color-mix(in srgb, var(--accent) 16%, transparent),
+    color-mix(in srgb, var(--accent) 16%, transparent)
+  );
+}
+
+/* The beat button. */
+.beat-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.6rem 1rem;
+}
+
+.beat,
+.beat-chip {
+  appearance: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.7rem;
+  padding: 0.7rem 1.15rem 0.7rem 0.95rem;
+  border: 1px solid var(--rule);
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--paper) 82%, transparent);
+  color: var(--ink);
+  font-family: var(--mono);
+  font-size: 0.72rem;
+  line-height: 1;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  cursor: pointer;
+  transition:
+    color 0.2s ease,
+    border-color 0.2s ease,
+    background-color 0.3s ease;
+}
+
+.beat[hidden],
+.beat-note[hidden] {
+  display: none;
+}
+
+.beat:hover,
+.beat-chip:hover {
+  color: var(--accent);
+  border-color: var(--accent);
+}
+
+.beat[aria-pressed="true"] {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--paper);
+}
+
+.beat-note {
+  font-family: var(--mono);
+  font-size: 0.64rem;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--mute);
+}
+
+.beat-icon {
+  display: inline-flex;
+  align-items: flex-end;
+  gap: 2px;
+  width: 0.95rem;
+  height: 0.8rem;
+}
+
+.beat-icon i {
+  flex: 1;
+  height: 35%;
+  background: currentColor;
+  border-radius: 1px;
+}
+
+.beat-icon i:nth-child(2) {
+  height: 70%;
+}
+
+.beat-icon i:nth-child(3) {
+  height: 50%;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  html.beat-on .beat-icon i {
+    animation: deck-eq 0.71s var(--ease-in-out) infinite alternate;
+  }
+
+  html.beat-on .beat-icon i:nth-child(2) {
+    animation-duration: 0.53s;
+    animation-delay: -0.2s;
+  }
+
+  html.beat-on .beat-icon i:nth-child(3) {
+    animation-duration: 0.89s;
+    animation-delay: -0.4s;
+  }
+}
+
+@keyframes deck-eq {
+  from {
+    height: 20%;
+  }
+  to {
+    height: 100%;
+  }
+}
+
+/* ---------- 2. the deck ---------- */
+
+html.field-js body.deck {
+  /* No clipping on body: the stage is fixed, the deck is full-bleed. */
+  overflow-x: clip;
+}
+
+html.field-js body.deck header.site {
+  position: absolute;
+  top: 0;
+  inset-inline: 0;
+  z-index: 3;
+  width: auto;
+  margin: 0;
+  padding-inline: var(--deck-gutter);
+}
+
+html.field-js body.deck header.site::after {
+  inset-inline: var(--deck-gutter);
+  opacity: 0.6;
+}
+
+html.field-js body.deck main {
+  width: 100%;
+  max-width: none;
+  margin: 0;
+  padding: 0;
+}
+
+html.field-js .stage {
+  display: block;
+  position: fixed;
+  top: 0;
+  left: 0;
+  width: 100%;
+  height: 100vh;
+  height: 100lvh;
+  z-index: 0;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 1.4s ease;
+}
+
+html.field-js.gl-on .stage {
+  opacity: 1;
+}
+
+.stage canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+html.field-js body.deck .deck {
+  position: relative;
+  z-index: 1;
+}
+
+html.field-js body.deck .slide {
+  position: relative;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  grid-template-rows: 1fr;
+  min-height: 100vh;
+  min-height: 100svh;
+  margin: 0;
+  padding: 12vh var(--deck-gutter) 10vh;
+}
+
+html.field-js body.deck .slide--hero {
+  padding-top: max(7rem, 14vh);
+}
+
+html.field-js body.deck .slide-copy {
+  grid-row: 1;
+  align-self: center;
+  width: 100%;
+  max-width: var(--deck-copy);
+  /* A soft halo of paper behind the words keeps them crisp over the dots. */
+  text-shadow:
+    0 0 0.6rem var(--paper),
+    0 0 1.4rem var(--paper);
+}
+
+html.field-js body.deck .slide[data-side="left"] .slide-copy {
+  grid-column: 1;
+  justify-self: start;
+}
+
+html.field-js body.deck .slide[data-side="right"] .slide-copy {
+  grid-column: 2;
+  justify-self: end;
+  margin-right: clamp(0rem, 4vw, 4rem);
+}
+
+html.field-js body.deck .slide-fig {
+  display: block;
+  grid-row: 1;
+  align-self: end;
+  max-width: 21rem;
+  margin: 0;
+}
+
+html.field-js body.deck .slide[data-side="left"] .slide-fig {
+  grid-column: 2;
+  justify-self: end;
+  margin-right: clamp(2.5rem, 5vw, 5.5rem);
+}
+
+html.field-js body.deck .slide[data-side="right"] .slide-fig {
+  grid-column: 1;
+  justify-self: start;
+}
+
+/* The portrait is drawn by the field; the photograph is the fallback. */
+html.field-js body.deck .slide-fig .avatar {
+  display: none;
+}
+
+html.field-js body.deck .slide .slide-fig > figcaption {
+  display: block;
+  float: none;
+  position: static;
+  width: auto;
+  margin: 0;
+  padding-top: 0.7rem;
+  border-top: 1px solid var(--rule-fine);
+  font-size: 0.8rem;
+  line-height: 1.5;
+  color: var(--mute);
+  text-shadow:
+    0 0 0.5rem var(--paper),
+    0 0 1rem var(--paper);
+}
+
+.slide-fig .fig-no {
+  margin-right: 0.35rem;
+  font-family: var(--mono);
+  font-size: 0.64rem;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--ink);
+}
+
+/* Type. */
+html.field-js body.deck .slide h1,
+html.field-js body.deck .slide h2 {
+  margin: 0 0 1.5rem;
+  padding: 0;
+  border: 0;
+  text-wrap: balance;
+  letter-spacing: -0.02em;
+  line-height: 1.02;
+}
+
+html.field-js body.deck .slide h1 {
+  font-size: clamp(3rem, 6.4vw, 5.6rem);
+  line-height: 0.98;
+  letter-spacing: -0.03em;
+}
+
+html.field-js body.deck .slide h2 {
+  font-size: clamp(2.2rem, 4.3vw, 3.8rem);
+}
+
+html.field-js body.deck .slide .kicker {
+  margin-bottom: 1.6rem;
+}
+
+html.field-js body.deck .slide p,
+html.field-js body.deck .slide li {
+  line-height: 1.5;
+}
+
+/* The words ride up out of their own line. clip-path, not overflow, so
+   the word keeps its baseline. */
+html.field-js body.deck .slide .w {
+  clip-path: inset(-0.35em -0.25em -0.14em -0.25em);
+}
+
+/* Scroll cue at the foot of the first plate. */
+html.field-js .scroll-cue {
+  position: absolute;
+  left: var(--deck-gutter);
+  bottom: 2.2rem;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.9rem;
+  font-family: var(--mono);
+  font-size: 0.64rem;
+  letter-spacing: 0.2em;
+  text-transform: uppercase;
+  color: var(--mute);
+  text-decoration: none;
+  text-shadow: none;
+}
+
+html.field-js .scroll-cue i {
+  position: relative;
+  width: 3.4rem;
+  height: 1px;
+  overflow: hidden;
+  background: var(--rule);
+}
+
+html.field-js .scroll-cue i::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: var(--accent);
+  transform: scaleX(0);
+  transform-origin: left;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  html.field-js .scroll-cue i::after {
+    animation: deck-cue 2.6s var(--ease-in-out) infinite;
+  }
+}
+
+@keyframes deck-cue {
+  0% {
+    transform: scaleX(0);
+    transform-origin: left;
+  }
+  45% {
+    transform: scaleX(1);
+    transform-origin: left;
+  }
+  55% {
+    transform: scaleX(1);
+    transform-origin: right;
+  }
+  100% {
+    transform: scaleX(0);
+    transform-origin: right;
+  }
+}
+
+html.field-js .scroll-cue:hover {
+  color: var(--accent);
+}
+
+/* Last plate: the field settles back onto the page; the words centre. */
+html.field-js body.deck .slide--end[data-side] .slide-copy {
+  grid-column: 1 / -1;
+  justify-self: center;
+  margin-right: 0;
+  text-align: center;
+}
+
+html.field-js body.deck .slide--end .kicker,
+html.field-js body.deck .slide--end .deck-social {
+  justify-content: center;
+}
+
+html.field-js body.deck .slide--end[data-side] .slide-fig {
+  grid-column: 1 / -1;
+  justify-self: center;
+  margin-right: 0;
+  text-align: center;
+}
+
+/* Rail: one tick per plate, the current one long and in accent. */
+html.field-js .rail {
+  display: block;
+  position: fixed;
+  top: 50%;
+  right: clamp(0.75rem, 1.5vw, 1.5rem);
+  z-index: 2;
+  transform: translateY(-50%);
+}
+
+.rail ol {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.05rem;
+}
+
+.rail li {
+  margin: 0;
+}
+
+.rail a {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 0.55rem;
+  height: 1.45rem;
+  color: var(--mute);
+  font-family: var(--mono);
+  font-size: 0.6rem;
+  line-height: 1;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  text-decoration: none;
+}
+
+.rail-label {
+  opacity: 0;
+  transform: translateX(0.5rem);
+  white-space: nowrap;
+  transition:
+    opacity 0.3s ease,
+    transform 0.5s var(--ease-out);
+}
+
+.rail-num {
+  min-width: 2.3em;
+  text-align: right;
+  opacity: 0.55;
+  transition: opacity 0.3s ease;
+}
+
+.rail i {
+  width: 0.85rem;
+  height: 1px;
+  background: currentColor;
+  opacity: 0.6;
+  transition:
+    width 0.6s var(--ease-out),
+    background-color 0.3s ease,
+    opacity 0.3s ease;
+}
+
+.rail a[aria-current] {
+  color: var(--ink);
+}
+
+.rail a[aria-current] .rail-num {
+  opacity: 1;
+}
+
+.rail a[aria-current] i {
+  width: 1.9rem;
+  background: var(--accent);
+  opacity: 1;
+}
+
+.rail:hover .rail-label,
+.rail a:focus-visible .rail-label {
+  opacity: 1;
+  transform: none;
+}
+
+.rail a:hover {
+  color: var(--accent);
+}
+
+/* A small control that follows you while the beat plays. */
+html.field-js .beat-chip {
+  display: inline-flex;
+  position: fixed;
+  left: 1.1rem;
+  bottom: 1.1rem;
+  z-index: 4;
+  padding: 0.55rem 0.9rem 0.55rem 0.8rem;
+  font-size: 0.64rem;
+  backdrop-filter: blur(6px);
+  opacity: 0;
+  visibility: hidden;
+  transform: translateY(0.6rem);
+  transition:
+    opacity 0.35s ease,
+    transform 0.5s var(--ease-out),
+    visibility 0s linear 0.5s,
+    color 0.2s ease,
+    border-color 0.2s ease;
+}
+
+html.field-js .beat-chip.is-on {
+  opacity: 1;
+  visibility: visible;
+  transform: none;
+  transition:
+    opacity 0.35s ease,
+    transform 0.5s var(--ease-out),
+    visibility 0s,
+    color 0.2s ease,
+    border-color 0.2s ease;
+}
+
+/* Reveals. Each plate arrives once: the heading rides up word by word,
+   the rest follows in reading order. */
+@media (prefers-reduced-motion: no-preference) {
+  html.field-js body.deck .slide .w > span {
+    transform: translateY(125%);
+    transition: transform 1.1s var(--ease-out);
+    transition-delay: calc(0.08s + var(--i, 0) * 0.06s);
+  }
+
+  html.field-js body.deck .slide.is-in .w > span {
+    transform: none;
+  }
+
+  html.field-js body.deck .slide-copy > :not(h1, h2),
+  html.field-js body.deck .slide .slide-fig > figcaption {
+    opacity: 0;
+    transform: translateY(1rem);
+    transition:
+      opacity 0.9s ease,
+      transform 1.2s var(--ease-out);
+    transition-delay: calc(0.36s + var(--k, 0) * 0.08s);
+  }
+
+  html.field-js body.deck .slide-copy > .kicker {
+    transform: none;
+    transition-delay: 0s;
+  }
+
+  html.field-js body.deck .slide-copy > :nth-child(3) {
+    --k: 0;
+  }
+  html.field-js body.deck .slide-copy > :nth-child(4) {
+    --k: 1;
+  }
+  html.field-js body.deck .slide-copy > :nth-child(5) {
+    --k: 2;
+  }
+  html.field-js body.deck .slide-copy > :nth-child(6) {
+    --k: 3;
+  }
+  html.field-js body.deck .slide-copy > :nth-child(n + 7) {
+    --k: 4;
+  }
+
+  html.field-js body.deck .slide .slide-fig > figcaption {
+    transition-delay: 1.1s;
+  }
+
+  html.field-js body.deck .slide.is-in .slide-copy > *,
+  html.field-js body.deck .slide.is-in .slide-fig > figcaption {
+    opacity: 1;
+    transform: none;
+  }
+
+  /* The cue stays put; it only fades. */
+  html.field-js body.deck .slide-copy > .scroll-cue {
+    transform: none;
+    transition-delay: 1.6s;
+  }
+
+  /* Words thin out as they leave the frame, and gather as they enter. */
+  @supports (animation-timeline: view()) {
+    html.field-js body.deck .slide-copy,
+    html.field-js body.deck .slide-fig {
+      animation: deck-drift linear both;
+      animation-timeline: view();
+      animation-range: cover 0% cover 100%;
+    }
+  }
+}
+
+@keyframes deck-drift {
+  0% {
+    opacity: 0;
+  }
+  16%,
+  84% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+  }
+}
+
+/* Reduced motion: everything is simply there. */
+@media (prefers-reduced-motion: reduce) {
+  html.field-js body.deck .slide .w > span,
+  html.field-js body.deck .slide-copy > *,
+  html.field-js body.deck .slide .slide-fig > figcaption {
+    transform: none;
+    opacity: 1;
+    transition: none;
+  }
+
+  html.field-js .stage {
+    transition: none;
+  }
+}
+
+/* Narrow laptops: give the words a little more of the width. */
+@media (min-width: 900px) and (max-width: 1180px) {
+  :root {
+    --deck-copy: 30rem;
+  }
+
+  html.field-js body.deck .slide {
+    grid-template-columns: minmax(0, 1.08fr) minmax(0, 0.92fr);
+  }
+
+  html.field-js body.deck .slide[data-side="right"] {
+    grid-template-columns: minmax(0, 0.92fr) minmax(0, 1.08fr);
+  }
+}
+
+/* ---------- 3. the deck on a phone ---------- */
+
+@media (max-width: 899px) {
+  :root {
+    --deck-gutter: 1.25rem;
+  }
+
+  html.field-js body.deck .slide {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: 1fr auto;
+    padding: 50svh var(--deck-gutter) 9svh;
+  }
+
+  html.field-js body.deck .slide--hero {
+    padding-top: 54svh;
+  }
+
+  html.field-js body.deck .slide[data-side] .slide-copy,
+  html.field-js body.deck .slide--end .slide-copy {
+    grid-column: 1;
+    grid-row: 1;
+    justify-self: stretch;
+    align-self: end;
+    max-width: none;
+    margin: 0;
+  }
+
+  /* As the words slide over the figure, paper gathers behind them. */
+  html.field-js body.deck .slide-copy {
+    position: relative;
+  }
+
+  html.field-js body.deck .slide-copy::before {
+    content: "";
+    position: absolute;
+    inset: -2.5rem calc(-1 * var(--deck-gutter)) -1.5rem;
+    z-index: -1;
+    background: linear-gradient(
+      to bottom,
+      transparent,
+      color-mix(in srgb, var(--paper) 88%, transparent) 2.5rem
+    );
+    pointer-events: none;
+  }
+
+  html.field-js body.deck .slide[data-side] .slide-fig,
+  html.field-js body.deck .slide--end .slide-fig {
+    grid-column: 1;
+    grid-row: 2;
+    justify-self: stretch;
+    max-width: none;
+    margin: 1.6rem 0 0;
+    text-align: left;
+  }
+
+  html.field-js body.deck .slide h1 {
+    font-size: clamp(2.5rem, 11vw, 3.4rem);
+  }
+
+  html.field-js body.deck .slide h2 {
+    font-size: clamp(2rem, 8.6vw, 2.7rem);
+  }
+
+  html.field-js body.deck .slide--end .slide-copy {
+    text-align: left;
+  }
+
+  html.field-js body.deck .slide--end .kicker,
+  html.field-js body.deck .slide--end .deck-social {
+    justify-content: flex-start;
+  }
+
+  html.field-js .scroll-cue {
+    display: none;
+  }
+
+  html.field-js .rail {
+    display: none;
+  }
+
+  .slide .stat {
+    padding-right: 1.1rem;
+    margin-right: 1.1rem;
+  }
+}
+
+@media print {
+  .stage,
+  .slide-stage,
+  .rail,
+  .scroll-cue,
+  .beat-row,
+  .beat-chip {
+    display: none !important;
+  }
+}
+
+/* ---------- 4. a page's title slide ---------- */
+
+/* Plain column: an ordinary page header, set in the deck's voice. */
+.slide--page {
+  margin: 0 0 2.2rem;
+}
+
+.slide-stage {
+  display: none;
+}
+
+.slide--page .kicker {
+  margin-bottom: 1.1rem;
+}
+
+.slide--page .kicker-num a {
+  color: inherit;
+  text-decoration: none;
+}
+
+.slide--page .kicker-num a:hover {
+  text-decoration: underline;
+  text-underline-offset: 0.2em;
+}
+
+.slide--page h1 {
+  margin-bottom: 0.8rem;
+}
+
+.slide--page .standfirst {
+  margin: 0 0 1.1rem;
+  font-size: calc(var(--text) * 1.08);
+  font-style: italic;
+  line-height: 1.4;
+  color: var(--mute);
+  text-wrap: pretty;
+}
+
+/* In an article the slide closes on the title-block hairline, with the
+   meta line (date, reading time, tags, edit) sitting on it. */
+article > .slide--page {
+  margin-inline: calc(-1 * var(--hang-l) / 2);
+  padding-inline: calc(var(--hang-l) / 2);
+  padding-bottom: 0.9rem;
+  border-bottom: 1px solid var(--rule-fine);
+}
+
+.slide--page .meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0.35rem 1rem;
+  margin: 0;
+}
+
+.slide--page .meta > a.edit {
+  flex-shrink: 0;
+  color: var(--mute);
+  text-decoration: none;
+  border-bottom: 1px solid var(--rule-fine);
+  opacity: 0;
+  pointer-events: none;
+  transition:
+    opacity 120ms ease,
+    color 120ms ease,
+    border-color 120ms ease;
+}
+
+.slide--page .meta > a.edit:hover,
+.slide--page .meta > a.edit:focus-visible {
+  color: var(--accent);
+  border-bottom-color: var(--accent);
+  opacity: 1;
+  pointer-events: auto;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .slide--page .meta:hover > a.edit,
+  .slide--page .meta:focus-within > a.edit {
+    opacity: 1;
+    pointer-events: auto;
+  }
+}
+
+@media (hover: none), (pointer: coarse) {
+  .slide--page .meta > a.edit {
+    opacity: 1;
+    pointer-events: auto;
+  }
+}
+
+/* With the field: the slide grows into a plate, and the figure forms in
+   the stage to the right of the title, reaching into the margin. */
+html.field-js .slide--page {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  min-height: clamp(23rem, 62vh, 42rem);
+  margin-top: -1.5rem;
+  padding-top: 1rem;
+}
+
+html.field-js .slide--page .slide-copy {
+  position: relative;
+  z-index: 1;
+  max-width: 62%;
+}
+
+html.field-js .slide--page h1 {
+  font-size: clamp(2.3rem, 3.6vw, 3.3rem);
+  line-height: 1.04;
+  letter-spacing: -0.022em;
+  text-wrap: balance;
+  margin-bottom: 1rem;
+}
+
+html.field-js .slide--page .w {
+  clip-path: inset(-0.35em -0.25em -0.14em -0.25em);
+}
+
+html.field-js .slide--page .slide-stage {
+  display: block;
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 60%;
+  /* Out to 1.5rem from the window's edge, whatever the plate's own width
+     (an article's plate hangs wider than a listing's). */
+  right: calc(1.5rem + (100% - 100vw) / 2);
+  pointer-events: none;
+}
+
+/* Narrower: the stage becomes a band over the title. */
+@media (max-width: 1151px) {
+  html.field-js .slide--page {
+    min-height: 0;
+    margin-top: -2rem;
+    padding-top: 0;
+  }
+
+  html.field-js .slide--page .slide-copy {
+    max-width: none;
+  }
+
+  html.field-js .slide--page .slide-stage {
+    position: relative;
+    inset: auto;
+    order: -1;
+    height: clamp(13rem, 36vh, 21rem);
+    margin-bottom: 1.2rem;
+  }
+}
+
+@media (max-width: 34rem) {
+  html.field-js .slide--page .slide-stage {
+    height: 30svh;
+    margin-bottom: 0.8rem;
+  }
+}
+
+/* The title rides up word by word as the page arrives; the rest follows.
+   Pure CSS, so the title never waits on a script. */
+@media (prefers-reduced-motion: no-preference) {
+  html.field-js .slide--page .w > span {
+    animation: slide-rise 1.1s var(--ease-out) both;
+    animation-delay: calc(0.08s + var(--i, 0) * 0.05s);
+  }
+
+  html.field-js .slide--page .slide-copy > :not(h1) {
+    animation: slide-fade 0.9s var(--ease-out) both;
+    animation-delay: 0.42s;
+  }
+
+  html.field-js .slide--page .slide-copy > .kicker {
+    animation-name: slide-fade-flat;
+    animation-delay: 0s;
+  }
+
+  html.field-js .slide--page .slide-copy > .meta {
+    animation-delay: 0.56s;
+  }
+}
+
+@keyframes slide-rise {
+  from {
+    transform: translateY(125%);
+  }
+}
+
+@keyframes slide-fade {
+  from {
+    opacity: 0;
+    transform: translateY(0.7rem);
+  }
+}
+
+@keyframes slide-fade-flat {
+  from {
+    opacity: 0;
+  }
+}
+
+/* On paper a page's title slide is just its header again. Last in the
+   file so it outranks the field-mode rules above at the same weight. */
+@media print {
+  html.field-js .slide--page {
+    display: block;
+    min-height: 0;
+    margin: 0 0 1.6rem;
+    padding: 0;
+  }
+
+  html.field-js .slide--page .slide-copy {
+    max-width: none;
+  }
+
+  html.field-js .slide--page .slide-copy > *,
+  html.field-js .slide--page .w > span {
+    animation: none !important;
+    opacity: 1 !important;
+    transform: none !important;
+  }
+}

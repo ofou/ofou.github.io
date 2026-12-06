@@ -247,6 +247,41 @@ RELTIME = """<script>
 })();
 </script>"""
 
+# Cross-document view transitions (style.css opts every page in). This
+# remembers where a link was clicked so the next page can print itself in
+# from that point; it must run before first paint, so it lives in <head>.
+VT_ORIGIN = """<script>
+(() => {
+  const KEY = "vt-origin";
+  addEventListener("pagereveal", (e) => {
+    if (!e.viewTransition) return;
+    try {
+      const o = JSON.parse(sessionStorage.getItem(KEY) || "null");
+      sessionStorage.removeItem(KEY);
+      if (!o || Date.now() - o.t > 6000) return;
+      const s = document.documentElement.style;
+      s.setProperty("--vt-x", o.x + "%");
+      s.setProperty("--vt-y", o.y + "%");
+    } catch (_) {}
+  });
+  addEventListener("click", (e) => {
+    const a = e.target.closest && e.target.closest("a[href]");
+    if (!a || a.target || a.origin !== location.origin) return;
+    let x = e.clientX, y = e.clientY;
+    if (!x && !y) {
+      const b = a.getBoundingClientRect();
+      x = b.left + b.width / 2;
+      y = b.top + b.height / 2;
+    }
+    try {
+      sessionStorage.setItem(KEY, JSON.stringify({
+        x: (x / innerWidth) * 100, y: (y / innerHeight) * 100, t: Date.now(),
+      }));
+    } catch (_) {}
+  }, true);
+})();
+</script>"""
+
 COMBINING = {
     '"': "\u0308",
     "'": "\u0301",
@@ -823,6 +858,7 @@ def layout(
     description: str = "",
     math: bool = False,
     extra_head: str = "",
+    body_class: str = "",
 ) -> str:
     full_title = (
         page_title if page_title == SITE["title"] else f"{page_title} · {SITE['brand']}"
@@ -871,9 +907,11 @@ def layout(
 {'<script defer src="/static/gallery.js"></script>' if ('class="gallery"' in body or "plate-reveal" in body) else ""}
 {katex_snippet() if math else ""}
 {COVERS_AB if "data-cdn-src=" in body else ""}
+{VT_ORIGIN}
+{field_assets(portrait='data-scene="portrait"' in body) if 'data-scene="' in body else ""}
 {extra_head}
 </head>
-<body>
+<body{f' class="{body_class}"' if body_class else ""}>
 <header class="site">
 <a class="brand" href="/">{SITE["brand"]}</a>
 <nav class="menu-inline" aria-label="Main">{nav}</nav>
@@ -884,7 +922,7 @@ def layout(
 <footer class="site">
 <p>{social}<a class="handle" href="https://github.com/ofou">@ofou</a></p>
 </footer>
-<script defer src="/static/footer-aurora.js"></script>
+{"" if "deck" in body_class.split() else '<script defer src="/static/footer-aurora.js"></script>'}
 {RELTIME}
 </body>
 </html>
@@ -964,7 +1002,76 @@ def project_thumb(page: Page) -> str:
     )
 
 
+# The figure the field draws beside a page's title: `figure:` in front
+# matter wins, then the first category that names one, then the section.
+FIGURE_BY_CATEGORY = {
+    "machine learning": "network",
+    "llms": "matrix",
+    "evals": "matrix",
+    "evaluation": "matrix",
+    "books": "brain",
+    "neuroscience": "brain",
+    "interpretability": "brain",
+    "hacking": "ridgeline",
+    "music": "ridgeline",
+    "interactive": "waves",
+    "typography": "waves",
+    "meta": "waves",
+    "retrieval": "galaxy",
+    "search": "galaxy",
+}
+SECTION_FIGURE = {"post": "galaxy", "project": "network"}
+
+
+def figure_for(page: Page) -> str:
+    named = str(page.meta.get("figure") or "").strip().lower()
+    if named in FIELD_SCENES:
+        return named
+    for c in page.categories:
+        if figure := FIGURE_BY_CATEGORY.get(c.lower()):
+            return figure
+    return SECTION_FIGURE.get(page.kind, "grid")
+
+
+def reading_minutes(html: str) -> int:
+    text = re.sub(r"<(script|style|pre)\b.*?</\1>", " ", html, flags=re.DOTALL)
+    return max(1, round(len(re.sub(r"<[^>]+>", " ", text).split()) / 230))
+
+
+def page_plate(
+    *,
+    scene: str,
+    kicker_num: str,
+    kicker_text: str,
+    title: str,
+    title_attrs: str = "",
+    standfirst: str = "",
+    meta: str = "",
+    clock: bool = False,
+) -> str:
+    """The title block of a page, set as a plate: kicker, title, standfirst
+    and meta on the left, and an empty stage on the right where the field
+    draws `scene`. Without the field it is an ordinary page header."""
+    clock_html = '<time class="clock"></time>' if clock else ""
+    kick = (
+        f'<p class="kicker"><span class="kicker-num">{kicker_num}</span>'
+        f'<span class="kicker-text">{kicker_text}</span>{clock_html}</p>'
+    )
+    sf = f'<p class="standfirst">{standfirst}</p>' if standfirst else ""
+    return (
+        f'<header class="slide slide--page" data-scene="{scene}">'
+        f'<div class="slide-copy">{kick}<h1{title_attrs}>{split_words(title)}</h1>{sf}{meta}</div>'
+        '<div class="slide-stage" aria-hidden="true"></div></header>\n'
+    )
+
+
+LEAD_H1 = re.compile(r"\s*<h1(?P<attrs>[^>]*)>(?P<text>.*?)</h1>\s*", re.DOTALL)
+
+
 def article(page: Page, *, comments: bool = False) -> str:
+    if page.kind in {"post", "project"}:
+        if plated := plate_article(page, comments=comments):
+            return plated
     meta_bits = []
     if page.date and page.kind != "home":
         meta_bits.append(
@@ -1003,7 +1110,72 @@ def article(page: Page, *, comments: bool = False) -> str:
     return f"<article>\n{head}\n{body}\n</article>\n" + (GISCUS if comments else "")
 
 
-def listing(title: str, intro: str, pages: list[Page], *, dated: bool) -> str:
+def edit_link(page: Page) -> str:
+    edit = (
+        SITE["repo"]
+        + "/edit/main/"
+        + "/".join(
+            quote(s, safe="") for s in page.path.relative_to(ROOT).as_posix().split("/")
+        )
+    )
+    return (
+        f'<a class="edit" href="{escape(edit, {'"': "&quot;"})}" '
+        f'target="_blank" rel="noopener">edit</a>'
+    )
+
+
+def plate_article(page: Page, *, comments: bool) -> str:
+    """Posts and projects open with a plate. The title comes from a leading
+    `# heading` when the page has one, else from front matter; a page whose
+    h1 sits further down keeps the plain header (returns "")."""
+    html = page.html
+    if m := LEAD_H1.match(html):
+        title, attrs, html = m.group("text"), m.group("attrs"), html[m.end() :]
+    elif re.search(r"<h1[\s>]", html):
+        return ""
+    else:
+        title, attrs = escape(page.title), ""
+
+    post = page.kind == "post"
+    section = '<a href="/blog/">Blog</a>' if post else '<a href="/projects/">Projects</a>'
+    cats = page.categories
+    kicker = escape(cats[0]) if cats else ("Notes" if post else "Project")
+    bits = []
+    if page.date:
+        iso = page.date.isoformat()
+        bits.append(
+            f'<time datetime="{iso}" data-rel-from="{iso}T00:00:00">{human_date(page.date)}</time>'
+        )
+    if post:
+        bits.append(f"{reading_minutes(html)} min read")
+    bits += [f'<span class="tag">{escape(c)}</span>' for c in cats[1:]]
+    meta = (
+        f'<p class="meta"><span class="meta-bits">{SEP.join(bits)}</span>'
+        f"{edit_link(page)}</p>"
+    )
+    sub = page.meta.get("subtitle")
+    plate = page_plate(
+        scene=figure_for(page),
+        kicker_num=section,
+        kicker_text=kicker,
+        title=title,
+        title_attrs=attrs,
+        standfirst=escape(str(sub)) if sub else "",
+        meta=meta,
+    )
+    body = place_nav(html)
+    return f"<article>\n{plate}{body}\n</article>\n" + (GISCUS if comments else "")
+
+
+def listing(
+    title: str,
+    intro: str,
+    pages: list[Page],
+    *,
+    dated: bool,
+    scene: str = "grid",
+    kicker: tuple[str, str] = ("", ""),
+) -> str:
     def entry(page: Page) -> str:
         line = (
             f'<time datetime="{page.date.isoformat()}" data-rel-from="{page.date.isoformat()}T00:00:00">{human_date(page.date)}</time>'
@@ -1036,7 +1208,13 @@ def listing(title: str, intro: str, pages: list[Page], *, dated: bool) -> str:
             )
         return f"<li>{copy}</li>"
 
-    head = f"<h1>{escape(title)}</h1>\n{intro}\n"
+    head = page_plate(
+        scene=scene,
+        kicker_num=kicker[0],
+        kicker_text=kicker[1],
+        title=escape(title),
+        standfirst=intro,
+    )
     if not dated:
         # Featured rows (those with a thumb) lead; then date order.
         ordered = sorted(
@@ -1062,6 +1240,212 @@ def listing(title: str, intro: str, pages: list[Page], *, dated: bool) -> str:
             f'<h2 class="index-year">{year}</h2>\n<ul class="index">\n{rows}\n</ul>'
         )
     return head + "\n".join(out) + "\n"
+
+
+# ---------- home page as a presentation ----------
+#
+# `layout: presentation` in src/index.md turns the home page into a deck
+# of plates. Every h1/h2 opens a plate and names the figure the live field
+# draws behind it: `## Heading {: data-scene="brain" data-kicker="Brains" }`.
+# Inside a plate, a paragraph tagged `{: .figcap }` becomes the figure
+# caption, `{: .stats }` splits on " · " into big numerals, and three
+# comments expand: <!-- latest-posts -->, <!-- beat -->, <!-- contact -->.
+# field.js and field.css do the rest; without them it reads as one column.
+
+ROMAN = "I II III IV V VI VII VIII IX X XI XII XIII XIV XV XVI".split()
+DECK_HEADING = re.compile(
+    r"<h(?P<lvl>[12])(?P<attrs>[^>]*)>(?P<text>.*?)</h(?P=lvl)>", re.DOTALL
+)
+FIGCAP_RE = re.compile(r'<p class="figcap">(.*?)</p>\s*', re.DOTALL)
+AVATAR_RE = re.compile(r'(?:<p>\s*)?(<img\b[^>]*class="avatar"[^>]*>)(?:\s*</p>)?\s*')
+STATS_RE = re.compile(r'<p class="stats">(.*?)</p>', re.DOTALL)
+
+# The live field (field.js + field.css) rides on every page that opens
+# with a plate: the home deck, and the title plate of every other page.
+FIELD_SCENES = {
+    "portrait", "network", "brain", "matrix", "galaxy",
+    "stars", "ridgeline", "globe", "waves", "grid",
+}
+
+
+def field_assets(*, portrait: bool = False) -> str:
+    preload = (
+        '<link rel="preload" href="/static/images/portrait-halftone.jpg" '
+        'as="image" fetchpriority="high">\n'
+        if portrait
+        else ""
+    )
+    return f"""<link rel="stylesheet" href="/static/field.css">
+{preload}<script>
+(() => {{
+  /* Set before first paint so the plates lay out once. field.js adds
+     field-ready; if it never does (blocked, crashed) the page falls back
+     to the plain column instead of leaving words hidden. */
+  const r = document.documentElement;
+  if (!("WebGL2RenderingContext" in window)) return;
+  r.classList.add("field-js");
+  setTimeout(() => r.classList.contains("field-ready") || r.classList.remove("field-js"), 4000);
+}})();
+</script>
+<script defer src="/static/field.js"></script>"""
+
+
+BEAT_BUTTON = (
+    '<p class="beat-row">'
+    '<button class="beat" type="button" aria-pressed="false" hidden>'
+    '<span class="beat-icon" aria-hidden="true"><i></i><i></i><i></i></span>'
+    '<span class="beat-label">Play a beat</span></button>'
+    '<span class="beat-note" hidden>Synthesised in your browser while you listen.</span>'
+    "</p>"
+)
+
+
+def _attr(attrs: str, name: str) -> str:
+    m = re.search(rf'\s{name}="([^"]*)"', attrs)
+    return html_lib.unescape(m.group(1)) if m else ""
+
+
+def _strip_attr(attrs: str, name: str) -> str:
+    return re.sub(rf'\s{name}="[^"]*"', "", attrs)
+
+
+def split_words(fragment: str) -> str:
+    """Wrap each word of a heading in spans so CSS can stagger it in."""
+    out, n = [], 0
+    for part in re.split(r"(<[^>]+>)", fragment):
+        if part.startswith("<"):
+            out.append(part)
+            continue
+        for tok in re.split(r"(\s+)", part):
+            if not tok:
+                continue
+            if tok.isspace():
+                out.append(" ")
+            else:
+                out.append(f'<span class="w" style="--i:{n}"><span>{tok}</span></span>')
+                n += 1
+    return "".join(out)
+
+
+def stats_html(inner: str) -> str:
+    cells = []
+    for item in (s.strip() for s in re.split(r"\s+·\s+", inner)):
+        if not item:
+            continue
+        m = re.match(r"<strong>(.*?)</strong>\s*(.*)", item, re.DOTALL)
+        if m:
+            cells.append(
+                f'<span class="stat"><b>{m.group(1)}</b>'
+                f'<span class="stat-label">{m.group(2)}</span></span>'
+            )
+        else:
+            cells.append(f'<span class="stat"><span class="stat-label">{item}</span></span>')
+    return f'<p class="stats">{"".join(cells)}</p>'
+
+
+def deck_posts(posts: list[Page], limit: int = 4) -> str:
+    rows = []
+    for p in posts[:limit]:
+        sub = p.meta.get("subtitle") or ""
+        when = f'<time datetime="{p.date.isoformat()}">{human_date(p.date)}</time>'
+        meta = when + (f"{SEP}{escape(str(sub))}" if sub else "")
+        rows.append(
+            f'<li><a href="{p.url}"><span class="post-title">{escape(p.title)}</span>'
+            f'<span class="post-meta">{meta}</span></a></li>'
+        )
+    return (
+        f'<ul class="deck-list">{"".join(rows)}</ul>'
+        '<p class="deck-more"><a href="/blog/">All writing</a>'
+        f'{SEP}<a href="/projects/">Projects</a>{SEP}<a href="/projects/lab/">The Lab</a></p>'
+    )
+
+
+def deck_contact() -> str:
+    links = "".join(
+        f'<a href="{href}">{label}</a>'
+        for label, href, _ in SOCIAL
+        if label not in {"Email", "RSS"}
+    )
+    return (
+        f'<p class="deck-cta"><a class="deck-mail" href="mailto:{SITE["email"]}">'
+        f'{SITE["email"]}</a></p><p class="deck-social">{links}</p>'
+    )
+
+
+def presentation(page: Page, posts: list[Page]) -> str:
+    html = page.html
+    heads = list(DECK_HEADING.finditer(html))
+    if not heads:
+        return article(page)
+    plates, rail = [], []
+    last = len(heads) - 1
+    for n, m in enumerate(heads):
+        end = heads[n + 1].start() if n < last else len(html)
+        body = html[m.end() : end].strip()
+        lvl, attrs, text = m.group("lvl"), m.group("attrs"), m.group("text")
+        scene = _attr(attrs, "data-scene") or "grid"
+        plain = re.sub(r"<[^>]+>", "", text).strip()
+        kicker = _attr(attrs, "data-kicker") or plain
+        label = _attr(attrs, "data-rail") or kicker
+        pid = _attr(attrs, "data-id") or slugify(label)
+        for a in ("data-scene", "data-kicker", "data-rail", "data-id"):
+            attrs = _strip_attr(attrs, a)
+        num = ROMAN[n] if n < len(ROMAN) else str(n + 1)
+        side = "left" if n % 2 == 0 else "right"
+
+        caps = FIGCAP_RE.findall(body)
+        body = FIGCAP_RE.sub("", body)
+        avatar = ""
+        if am := AVATAR_RE.search(body):
+            avatar = am.group(1)
+            body = body[: am.start()] + body[am.end() :]
+        body = STATS_RE.sub(lambda s: stats_html(s.group(1)), body)
+        body = body.replace("<!-- latest-posts -->", deck_posts(posts))
+        body = body.replace("<!-- beat -->", BEAT_BUTTON)
+        body = body.replace("<!-- contact -->", deck_contact())
+
+        clock = '<time class="clock"></time>' if n == 0 else ""
+        kick = (
+            f'<p class="kicker"><span class="kicker-num">{num}</span>'
+            f'<span class="kicker-text">{escape(kicker)}</span>{clock}</p>'
+        )
+        heading = f"<h{lvl}{attrs}>{split_words(text)}</h{lvl}>"
+        cue = ""
+        if n == 0 and n < last:
+            nxt = _attr(heads[1].group("attrs"), "data-id") or slugify(
+                _attr(heads[1].group("attrs"), "data-rail")
+                or _attr(heads[1].group("attrs"), "data-kicker")
+                or re.sub(r"<[^>]+>", "", heads[1].group("text")).strip()
+            )
+            cue = (
+                f'<a class="scroll-cue" href="#{nxt}"><span>Scroll</span>'
+                '<i aria-hidden="true"></i></a>'
+            )
+        figure = ""
+        if caps or avatar:
+            cap = ""
+            if caps:
+                lead = re.sub(
+                    r"^(Fig\.\s*\d+\.)", r'<span class="fig-no">\1</span>', caps[0].strip()
+                )
+                cap = f"<figcaption>{lead}</figcaption>"
+            figure = f'<figure class="slide-fig">{avatar}{cap}</figure>'
+        cls = "slide"
+        if n == 0:
+            cls += " slide--hero"
+        if n == last:
+            cls += " slide--end"
+        plates.append(
+            f'<section class="{cls}" id="{pid}" data-scene="{scene}" data-side="{side}">'
+            f'<div class="slide-copy">{kick}{heading}{body}{cue}</div>{figure}</section>'
+        )
+        rail.append(
+            f'<li><a href="#{pid}"><span class="rail-label">{escape(label)}</span>'
+            f'<span class="rail-num">{num}</span><i aria-hidden="true"></i></a></li>'
+        )
+    stage = '<div class="stage" aria-hidden="true"><canvas></canvas></div>'
+    nav = f'<nav class="rail" aria-label="Plates"><ol>{"".join(rail)}</ol></nav>'
+    return f'{stage}<div class="deck">{"".join(plates)}</div>{nav}'
 
 
 def has_math(html: str) -> bool:
@@ -1369,8 +1753,14 @@ def cv_page(cv: dict) -> str:
 })();
 </script>"""
 
-    return f"""<h1>{escape(b.get("name", ""))}</h1>
-<p class="cv-label">{escape(b.get("label", ""))}</p>
+    plate = page_plate(
+        scene="globe",
+        kicker_num="CV",
+        kicker_text="Curriculum vitae",
+        title=escape(b.get("name", "")),
+        standfirst=escape(b.get("label", "")),
+    )
+    return f"""{plate}
 {f"<p>{escape(b["summary"])}</p>" if b.get("summary") else ""}
 <p class="cv-contact">{contact}</p>
 <div class="cv-actions">
@@ -1389,9 +1779,15 @@ def cv_page(cv: dict) -> str:
 
 
 def contact_page() -> str:
-    return """
-<h1>Contact</h1>
-<p class="cv-label">Open to long-term moonshots · selective consulting · saying hi</p>
+    plate = page_plate(
+        scene="portrait",
+        kicker_num="Contact",
+        kicker_text="Santiago, Chile",
+        clock=True,
+        title="Contact",
+        standfirst="Open to long-term moonshots · selective consulting · saying hi",
+    )
+    return plate + """
 <div class="cv-actions">
 <a class="cv-btn" href="mailto:omar@olivares.cl">Direct email</a>
 <a class="cv-btn" href="https://x.com/omarnomad">X</a>
@@ -1648,14 +2044,16 @@ def main() -> None:
 
     ensure_vendors()
 
+    deck = home.meta.get("layout") == "presentation"
     write(
         "index.html",
         layout(
             SITE["title"],
-            article(home),
+            presentation(home, posts) if deck else article(home),
             url="/",
             description=SITE["description"],
             math=has_math(home.html),
+            body_class="deck" if deck else "",
         ),
     )
 
@@ -1668,6 +2066,7 @@ def main() -> None:
                 url=post.url,
                 description=str(post.meta.get("description") or ""),
                 math=has_math(post.html),
+                body_class="post",
             ),
         )
     for project in projects:
@@ -1703,7 +2102,14 @@ def main() -> None:
         "blog/index.html",
         layout(
             "Blog",
-            listing("Blog", "", posts, dated=True),
+            listing(
+                "Blog",
+                "Essays and notes.",
+                posts,
+                dated=True,
+                scene="waves",
+                kicker=("Writing", f"{len(posts)} posts"),
+            ),
             url="/blog/",
             description="Essays and notes.",
         ),
@@ -1712,7 +2118,14 @@ def main() -> None:
         "projects/index.html",
         layout(
             "Projects",
-            listing("Projects", "", projects, dated=False),
+            listing(
+                "Projects",
+                "Things I built.",
+                projects,
+                dated=False,
+                scene="network",
+                kicker=("Work", f"{len(projects)} projects"),
+            ),
             url="/projects/",
             description="Things I built.",
         ),
@@ -1725,9 +2138,14 @@ def main() -> None:
         "404.html",
         layout(
             "Not found",
-            "<h1>404</h1>\n"
-            "<p>That page moved or never existed. Everything that does exist is below.</p>\n"
-            f'<ul class="index">{not_found_nav}</ul>\n',
+            page_plate(
+                scene="galaxy",
+                kicker_num="404",
+                kicker_text="Not found",
+                title="Lost in the field",
+                standfirst="That page moved or never existed. Everything that does exist is below.",
+            )
+            + f'<ul class="index">{not_found_nav}</ul>\n',
             url="/404.html",
         ),
     )

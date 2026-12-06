@@ -3410,3 +3410,165 @@ figure.gallery > figcaption .gallery-live-caption:empty {
     transition: none;
   }
 }
+
+/* ---------- page transitions ----------
+   Moving between pages, the new one prints itself in: a halftone screen
+   whose dots grow from nothing, while a solid disc opens from the point
+   that was clicked (VT_ORIGIN in build.py records it as --vt-x/--vt-y).
+   The name and the menu are lifted out of the change and glide to where
+   the new page keeps them (the home page spreads them wider), at their
+   own size, so the type never stretches. Browsers without cross-document
+   view transitions simply load the page. */
+
+@media (prefers-reduced-motion: no-preference) {
+  @view-transition {
+    navigation: auto;
+  }
+}
+
+@property --vt-r {
+  syntax: "<length>";
+  inherits: false;
+  initial-value: 0px;
+}
+
+@property --vt-dot {
+  syntax: "<length>";
+  inherits: false;
+  initial-value: 0px;
+}
+
+header.site .brand {
+  view-transition-name: brand;
+}
+
+header.site nav {
+  view-transition-name: site-nav;
+}
+
+::view-transition-group(root) {
+  animation-duration: 0.8s;
+}
+
+::view-transition-old(root),
+::view-transition-new(root) {
+  mix-blend-mode: normal;
+}
+
+::view-transition-old(root) {
+  animation: none;
+}
+
+::view-transition-new(root) {
+  animation: vt-print 0.8s cubic-bezier(0.55, 0, 0.25, 1) both;
+  mask-image:
+    radial-gradient(
+      circle at var(--vt-x, 50%) var(--vt-y, 35%),
+      #000 var(--vt-r),
+      transparent calc(var(--vt-r) + 1px)
+    ),
+    radial-gradient(circle, #000 var(--vt-dot), transparent calc(var(--vt-dot) + 0.7px));
+  mask-size:
+    100% 100%,
+    10px 10px;
+  mask-repeat: no-repeat, repeat;
+  mask-composite: add;
+}
+
+::view-transition-group(brand),
+::view-transition-group(site-nav) {
+  animation-duration: 0.8s;
+  animation-timing-function: cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+@keyframes vt-print {
+  from {
+    --vt-r: 0px;
+    --vt-dot: 0px;
+  }
+  to {
+    --vt-r: 150vmax;
+    --vt-dot: 8px;
+  }
+}
+
+/* ---------- reading progress ----------
+   A hairline of accent across the top of a post, filled as far as you
+   have read. Driven by the scroll itself, so it costs no script. */
+
+@supports (animation-timeline: scroll()) {
+  body.post::before {
+    content: "";
+    position: fixed;
+    inset: 0 0 auto;
+    z-index: 6;
+    height: 2px;
+    background: var(--accent);
+    transform-origin: 0 50%;
+    transform: scaleX(0);
+    pointer-events: none;
+    animation: read-progress linear both;
+    animation-timeline: scroll(root block);
+  }
+}
+
+@keyframes read-progress {
+  to {
+    transform: scaleX(1);
+  }
+}
+
+@media print {
+  body.post::before {
+    display: none;
+  }
+}
+
+/* ---------- arrivals ----------
+   Rows of an index rise into place as they scroll in, and the hairline
+   over each section of a post draws itself across as you reach it. Rows
+   already on screen when the page opens are simply there. */
+
+@property --rule-w {
+  syntax: "<percentage>";
+  inherits: false;
+  initial-value: 100%;
+}
+
+@supports (animation-timeline: view()) {
+  @media (prefers-reduced-motion: no-preference) {
+    ul.index > li {
+      animation: index-rise linear both;
+      animation-timeline: view();
+      animation-range: entry 0% entry 70%;
+    }
+
+    article > h2 {
+      border-top-color: transparent;
+      background-image: linear-gradient(var(--rule-fine), var(--rule-fine));
+      background-repeat: no-repeat;
+      background-origin: border-box;
+      background-position: 0 0;
+      background-size: var(--rule-w) 1px;
+      animation: rule-draw linear both;
+      animation-timeline: view();
+      animation-range: entry 10% cover 30%;
+    }
+  }
+}
+
+@keyframes index-rise {
+  from {
+    opacity: 0;
+    transform: translateY(0.9rem);
+  }
+}
+
+@keyframes rule-draw {
+  from {
+    --rule-w: 0%;
+  }
+  to {
+    --rule-w: 100%;
+  }
+}
