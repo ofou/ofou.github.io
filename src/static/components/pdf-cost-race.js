@@ -13,7 +13,7 @@
     const LANES = [
       ["native @ venice", 3.2, 0.00031, "13/13 pages \u00B7 reads the text layer", true],
       ["native @ alibaba", 16.1, 0.0022, "13/13 pages \u00B7 saw the round stamp", true],
-      ["page images, 100 dpi (5 hosts)", 4.2, 0.00078, "13/13 pages \u00B7 all fields", true],
+      ["page images, 100 dpi (5 providers)", 4.2, 0.00078, "13/13 pages \u00B7 all fields", true],
       ["cloudflare-ai", 2.7, 0.0003, "13/13 pages \u00B7 all fields", true],
       ["mistral-ocr (or no engine)", 5.0, 0.0263, "said 10 pages \u00B7 87\u00D7 the free parser", false],
     ];

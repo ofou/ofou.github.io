@@ -312,12 +312,12 @@
         g.N,
         g.tight
           ? [
-              { t: "Host reads PDF" },
+              { t: "Provider reads PDF" },
               { t: "raw bytes" },
               { t: "cost: tokens", cost: true },
             ]
           : [
-              { t: "Host reads PDF" },
+              { t: "Provider reads PDF" },
               { t: "raw bytes \u2192 provider" },
               { t: "cost: input tokens", cost: true },
             ],

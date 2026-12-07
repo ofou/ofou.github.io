@@ -39,7 +39,7 @@
       {
         id: "native400",
         chip: "native \u00B7 400",
-        title: "engine: native \u00B7 pinned io-net (or any other host)",
+        title: "engine: native \u00B7 pinned io-net (or any other provider)",
       },
       {
         id: "cf",
@@ -209,7 +209,7 @@
             ],
             ok: false,
             target: IONET,
-            note: "the other six hosts: 400, no file input",
+            note: "the other six providers: 400, no file input",
           };
         case 3:
           return {
@@ -220,7 +220,7 @@
             ],
             ok: true,
             target: -2,
-            note: "free text extraction \u00B7 any host \u00B7 empty on scans",
+            note: "free text extraction \u00B7 any provider \u00B7 empty on scans",
             parse: true,
             fanout: true,
           };
@@ -260,7 +260,7 @@
             ],
             ok: true,
             target: -2,
-            note: "920 tokens per page \u00B7 every host \u00B7 venice \u22643, io-net \u22648 images",
+            note: "920 tokens per page \u00B7 every provider \u00B7 venice \u22643, io-net \u22648 images",
             images: true,
             fanout: true,
           };

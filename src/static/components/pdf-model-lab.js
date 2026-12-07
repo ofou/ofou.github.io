@@ -216,14 +216,14 @@
           const why = [
             IMG_CAP_WHY[p.id] ||
               `the router reserves ${fmt(PREFLIGHT)} tokens per image before sending: ${fmt(s.pages)} images × ${fmt(PREFLIGHT)} > ${fmtCtx(p.ctx)} context`,
-            "unpinned, the router tries the next host; pinned, the request ends here",
+            "unpinned, the router tries the next provider; pinned, the request ends here",
           ];
           return {
             leaf: "H3",
             path: [...pre, "H3"],
             cost: null,
             why,
-            gate: "host image cap (unpublished)",
+            gate: "provider image cap (unpublished)",
           };
         }
         if (total > p.ctx)
@@ -232,7 +232,7 @@
             path: [...pre, "H3"],
             cost: null,
             why: [`${fmt(total)} visual tokens > ${p.name}'s ${fmtCtx(p.ctx)} window`],
-            gate: "host context window (published)",
+            gate: "provider context window (published)",
           };
         if (p.imgTimeout)
           return {
@@ -243,7 +243,7 @@
               "with real page renders chutes returned 504 on six of seven requests; the one that worked took 139 s",
               "synthetic test images of every size went through in the billing check, so it does take images",
             ],
-            gate: "host behavior (unpublished)",
+            gate: "provider behavior (unpublished)",
           };
         const cost = (total * p.inn) / 1e6 + outCost(p);
         if (s.dpi > 423)
@@ -252,7 +252,7 @@
             path: [...pre, "PIX", "S3"],
             cost,
             why: [
-              `${Math.round(8.5 * s.dpi)}×${Math.round(11 * s.dpi)} px is over the model's 16.7M px² budget: every host resizes it to the 423 dpi grid`,
+              `${Math.round(8.5 * s.dpi)}×${Math.round(11 * s.dpi)} px is over the model's 16.7M px² budget: every provider resizes it to the 423 dpi grid`,
               "you upload the extra pixels and they are thrown away before encoding",
             ],
             gate: "model preprocessing config (published)",
@@ -263,7 +263,7 @@
           cost,
           why: [
             `${s.pages} pages × ${fmt(tpp)} tokens + about 70 of prompt ≈ ${fmt(total)} tokens, ${((total / p.ctx) * 100).toFixed(1)}% of ${fmtCtx(p.ctx)}`,
-            "billed exactly as the preprocessing config predicts (+2 markers per image) on all eight hosts",
+            "billed exactly as the preprocessing config predicts (+2 markers per image) on all eight providers",
           ],
           gate: "none, only published facts",
         };
@@ -279,7 +279,7 @@
             cost: null,
             why: [
               "400 “The file exceeds the maximum size supported by the file parser.” The cap is 5 MiB.",
-              "the parse fails before any host is involved, pinned or not",
+              "the parse fails before any provider is involved, pinned or not",
             ],
             gate: "parser size cap (unpublished)",
           };
@@ -349,7 +349,7 @@
               `${p.name}: ${p.err}`,
               "the model's catalog entry lists text, image and video, so nothing tells you this in advance",
             ],
-            gate: "host file support (unpublished)",
+            gate: "provider file support (unpublished)",
           };
         if (s.mb >= 32)
           return p.bigFile === "413"
@@ -358,14 +358,14 @@
                 path: [...pre, "NSZ", "H2"],
                 cost: null,
                 why: ["413 Request Entity Too Large on a 32 MB file (12 s); smaller sizes between 5 and 32 MB were not tried"],
-                gate: "host size cap (unpublished)",
+                gate: "provider size cap (unpublished)",
               }
             : {
                 leaf: "U1",
                 path: [...pre, "NSZ", "U1"],
                 cost: null,
                 why: ["“A Timeout Occurred” after 135 s on a 32 MB file"],
-                gate: "host behavior (unpublished)",
+                gate: "provider behavior (unpublished)",
               };
         if (s.files > p.maxFiles)
           return {
@@ -377,7 +377,7 @@
                 ? "venice: “At most, 5 file(s) …” on the 6th attachment"
                 : `20 files worked on ${p.name}; more were not tried`,
             ],
-            gate: "host attachment cap (unpublished)",
+            gate: "provider attachment cap (unpublished)",
           };
         if (p.read === "text" && s.scan)
           return {
@@ -387,7 +387,7 @@
             why: [
               "venice reads the text layer only: the scan came in as 83 tokens and every field came back empty",
             ],
-            gate: "host ingestion (unpublished)",
+            gate: "provider ingestion (unpublished)",
           };
         if (p.read === "pages")
           return {
@@ -398,7 +398,7 @@
               "alibaba looks at the pages: about 2,750 tokens per Letter page, three times the 100 dpi image route",
               "it read the scan and described the contract's round stamp, which no text layer says",
             ],
-            gate: "host ingestion (unpublished)",
+            gate: "provider ingestion (unpublished)",
           };
         return {
           leaf: "G2",
@@ -408,7 +408,7 @@
             "venice extracts the text layer itself: about 470 tokens per page, no parser fee",
             "it got every field on the contract, but called the 4-page résumé 1 page",
           ],
-          gate: "host ingestion (unpublished)",
+          gate: "provider ingestion (unpublished)",
         };
       }
 
@@ -420,7 +420,7 @@
           path: [...p0, "DEF", "Y1"],
           cost: ocrCost(p, s.pages),
           why: [
-            "no engine means mistral-ocr for this model, on every host, file-capable ones included",
+            "no engine means mistral-ocr for this model, on every provider, file-capable ones included",
             "on a scan that is the right tool, at $2 per 1,000 pages",
           ],
           gate: "router default (documented, easy to miss)",
@@ -430,7 +430,7 @@
         path: [...p0, "DEF", "S4"],
         cost: ocrCost(p, s.pages),
         why: [
-          "no engine means mistral-ocr for this model, on every host, file-capable ones included",
+          "no engine means mistral-ocr for this model, on every provider, file-capable ones included",
           `≈ ${money(ocrCost(p, s.pages))} here vs ≈ ${money(textCost(p, s.pages))} with cloudflare-ai named; 87× on the measured contract`,
         ],
         gate: "router default (documented, easy to miss)",
@@ -446,7 +446,7 @@
     blurb.style.cssText =
       "margin:0 0 .45rem;font:11px/1.4 ui-monospace,SFMono-Regular,Menlo,monospace";
     blurb.textContent =
-      "one request, pinned to each of the eight live hosts \u00B7 measured 2026-12-07";
+      "one request, pinned to each of the eight live providers \u00B7 measured 2026-12-07";
     top.appendChild(blurb);
 
     function chipRow(parent, label, options, get, set) {
@@ -708,7 +708,7 @@
       START: "PDF",
       ROUTE: "file or images?",
       AR: "> 200:1?",
-      BUD: "host takes it?",
+      BUD: "provider takes it?",
       PIX: "> 423 dpi?",
       ENG: "engine?",
       SUPP: "file parts?",
@@ -850,7 +850,7 @@
     const TINY = {
       ...SHORT,
       AR: ">200:1?",
-      BUD: "host?",
+      BUD: "takes?",
       PIX: ">423?",
       PIN: "pin?",
       PSZ: "size?",
@@ -999,25 +999,42 @@
       ctx_.font = "8px ui-monospace, monospace";
       ctx_.textAlign = "center";
       // slide each label along its edge to the first spot clear of every
-      // box; on narrow figures the midpoint can land on a neighbour node
+      // box; on narrow figures the midpoint can land on a neighbour node.
+      // When no spot on the line is clear, try the same spots just beside
+      // it, and failing that take the one that covers the least box area.
       const boxes = [...Object.keys(N), ...Object.keys(LEAF)].map((id) => nodeRect(ctx_, id, L));
-      const clear = (x, y, tw) =>
-        !boxes.some(
-          (r) => x - tw / 2 - 3 < r.x + r.w && x + tw / 2 + 3 > r.x && y - 6 < r.y + r.h && y + 6 > r.y,
-        );
+      const covered = (x, y, tw) => {
+        const x0 = x - tw / 2 - 3,
+          x1 = x + tw / 2 + 3,
+          y0 = y - 6,
+          y1 = y + 6;
+        if (x0 < 0 || x1 > W || y0 < L.gy - 6 || y1 > L.gy + L.gH + 6) return Infinity;
+        let a = 0;
+        for (const r of boxes)
+          a +=
+            Math.max(0, Math.min(x1, r.x + r.w) - Math.max(x0, r.x)) *
+            Math.max(0, Math.min(y1, r.y + r.h) - Math.max(y0, r.y));
+        return a;
+      };
       for (const [lab, ax, ay, bx, by] of edgeLabels) {
         const tw = ctx_.measureText(lab).width;
-        let mx = (ax + bx) / 2,
-          my = (ay + by) / 2;
-        for (const t of [0.5, 0.38, 0.62, 0.26, 0.74, 0.15, 0.85]) {
-          const x = ax + (bx - ax) * t,
-            y = ay + (by - ay) * t;
-          if (clear(x, y, tw)) {
-            mx = x;
-            my = y;
-            break;
+        const len = Math.hypot(bx - ax, by - ay) || 1;
+        const nx = -(by - ay) / len,
+          ny = (bx - ax) / len;
+        // how far along the normal the label must move to clear its line
+        const off = Math.abs(nx) * (tw / 2 + 3) + Math.abs(ny) * 6 + 2;
+        let best = null;
+        search: for (const o of [0, off, -off])
+          for (const t of [0.5, 0.38, 0.62, 0.26, 0.74, 0.15, 0.85]) {
+            const x = ax + (bx - ax) * t + nx * o,
+              y = ay + (by - ay) * t + ny * o;
+            const c = covered(x, y, tw);
+            if (!best || c < best.c) best = { x, y, c };
+            if (c === 0) break search;
           }
-        }
+        const mx = best.x,
+          my = best.y;
+        boxes.push({ x: mx - tw / 2 - 3, y: my - 6, w: tw + 6, h: 12 });
         ctx_.fillStyle = pal.paper;
         ctx_.fillRect(mx - tw / 2 - 3, my - 6, tw + 6, 12);
         ctx_.fillStyle = pal.accent;
@@ -1064,8 +1081,12 @@
       ctx_.textBaseline = "middle";
       ctx_.font = "10px ui-monospace, monospace";
       ctx_.fillStyle = pal.mute;
-      let head = `EIGHT HOSTS, PINNED${S.sort === "best" ? " \u00B7 BEST FIRST" : ""}`;
       const headMax = (showScore ? scoreX - 24 : chipX) - 12;
+      // Drop whole words before cutting letters, so a narrow column says
+      // "PROVIDERS" rather than "EIGHT PROVIDERS, PINN".
+      const heads = ["EIGHT PROVIDERS, PINNED", "8 PROVIDERS, PINNED", "PROVIDERS"];
+      if (S.sort === "best") heads.unshift(`${heads[0]} \u00B7 BEST FIRST`);
+      let head = heads.find((h) => ctx_.measureText(h).width <= headMax) ?? heads.at(-1);
       while (ctx_.measureText(head).width > headMax && head.length > 6)
         head = head.slice(0, -1);
       ctx_.fillText(head, 6, L.swY - 12);
@@ -1215,7 +1236,7 @@
       }
       bits.push(`decided by: ${res.gate}`);
       bits.push(
-        `host: ${u.quant}, ${fmtCtx(u.ctx)} context, $${u.inn}/M in, $${u.out}/M out (roster of 2026-12-07)`,
+        `provider: ${u.quant}, ${fmtCtx(u.ctx)} context, $${u.inn}/M in, $${u.out}/M out (roster of 2026-12-07)`,
       );
       bits.forEach((t) => {
         const p = document.createElement("div");
