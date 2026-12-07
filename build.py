@@ -1264,7 +1264,7 @@ STATS_RE = re.compile(r'<p class="stats">(.*?)</p>', re.DOTALL)
 # with a plate: the home deck, and the title plate of every other page.
 FIELD_SCENES = {
     "portrait", "network", "brain", "matrix", "galaxy",
-    "stars", "ridgeline", "globe", "waves", "grid",
+    "stars", "ridgeline", "globe", "waves", "grid", "router",
 }
 
 
@@ -1450,6 +1450,15 @@ def presentation(page: Page, posts: list[Page]) -> str:
 
 def has_math(html: str) -> bool:
     return bool(re.search(r"\$\$.+?\$\$|\$[^$\n]+\$|\\\(|\\\[", html, re.DOTALL))
+
+
+def page_math(page: Page) -> bool:
+    """KaTeX loads when the page looks like it has math. `math: false` in
+    front matter turns it off for pages whose dollar signs are money: two
+    prices in one sentence otherwise render as a formula."""
+    if page.meta.get("math") is False:
+        return False
+    return has_math(page.html)
 
 
 def write(path: str, content: str) -> None:
@@ -2065,7 +2074,7 @@ def main() -> None:
                 article(post, comments=True),
                 url=post.url,
                 description=str(post.meta.get("description") or ""),
-                math=has_math(post.html),
+                math=page_math(post),
                 body_class="post",
             ),
         )
@@ -2077,7 +2086,7 @@ def main() -> None:
                 article(project),
                 url=project.url,
                 description=str(project.meta.get("subtitle") or ""),
-                math=has_math(project.html),
+                math=page_math(project),
             ),
         )
 

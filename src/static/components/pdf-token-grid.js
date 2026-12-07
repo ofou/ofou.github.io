@@ -1,9 +1,9 @@
 /* pdf-token-grid.js — how a rendered page becomes visual tokens.
    Drag the dpi slider: the page is snapped to the 32px token grid
    (smart_resize) and the exact billed token count updates. Shows the
-   16.7M px² budget ceiling (423 dpi for Letter) and one provider's
-   silent 2.6M px² cap (~165 dpi effective). Math verified against
-   billing on 7/8 providers (predicted + 2). */
+   16.7M px² budget ceiling (423 dpi for Letter). Math matched billing
+   on all eight live hosts of qwen/qwen4-35b-a3b (predicted + 2),
+   2026-12-07. In August one host capped at 2.6M px²; in December none did. */
 (function () {
   Fig.register("pdf-token-grid", function (el) {
     const cv = Fig.canvas(el, 360);
@@ -11,21 +11,20 @@
     const ctx = cv.ctx;
 
     const FACTOR = 32,
-      MAX_PX = 16777216,
-      ALI_PX = 2621440;
+      MAX_PX = 16777216;
     const PAGE_IN = [8.5, 11]; // US Letter (aligns with bill-audit renders)
     const CEIL_DPI = 423; // last integer dpi whose /32 snap fits MAX_PX
-    const ALI_PRICE = 0.425; // $ per M input tokens
+    const PRICE = 0.06; // $ per M input tokens (most qwen4 hosts, 2026-12-07)
     const TICKS = [
       { d: 100, lab: "100 · read" },
-      { d: 165, lab: "165 · ali" },
+      { d: 200, lab: "200" },
       { d: 300, lab: "300" },
-      { d: 423, lab: "423 · ceil" },
+      { d: 423, lab: "423 · ceiling" },
     ];
     const DMIN = 50,
       DMAX = 600,
       EASE_MS = 380;
-    const DEFAULT_DPI = 200; // past 165 so the alibaba overlay is on and readable
+    const DEFAULT_DPI = 150;
 
     let target = DEFAULT_DPI;
     let anim = { from: DEFAULT_DPI, to: DEFAULT_DPI, t0: 0 };
@@ -59,13 +58,10 @@
       const wPx = Math.round(PAGE_IN[0] * dpi),
         hPx = Math.round(PAGE_IN[1] * dpi);
       const [hb, wb] = smartResize(hPx, wPx, MAX_PX);
-      const [ha, wa] = smartResize(hPx, wPx, ALI_PX);
-      const tok = tokens(hb, wb),
-        tokA = tokens(ha, wa);
+      const tok = tokens(hb, wb);
       const hs = Math.round(hPx / FACTOR) * FACTOR,
         ws = Math.round(wPx / FACTOR) * FACTOR;
       const clipped = hb * wb < hs * ws;
-      const aliClipped = tokA < tok;
       const lost = clipped ? 1 - (hb * wb) / (hs * ws) : 0; // pixel fraction lost
 
       // layout: readout beside page, or stacked underneath when narrow
@@ -129,48 +125,8 @@
         ctx.stroke();
       }
 
-      // alibaba cap overlay: dim what that host throws away
-      if (aliClipped) {
-        const fr = Math.sqrt(tokA / tok);
-        const pulse = Fig.reduced() ? 0.5 : 0.5 + 0.5 * Math.sin(now / 480);
-        const bx = px + (pageW * (1 - fr)) / 2,
-          by = py + (pageH * (1 - fr)) / 2;
-        const bw = pageW * fr,
-          bh = pageH * fr;
-        ctx.save();
-        ctx.beginPath();
-        ctx.rect(px, py, pageW, pageH);
-        ctx.rect(bx, by, bw, bh);
-        ctx.clip("evenodd");
-        ctx.globalAlpha = 0.58;
-        ctx.fillStyle = P.paper;
-        ctx.fillRect(px, py, pageW, pageH);
-        ctx.restore();
-        ctx.save();
-        ctx.globalAlpha = 0.55 + 0.45 * pulse;
-        ctx.strokeStyle = P.accent;
-        ctx.lineWidth = 1.4;
-        ctx.setLineDash([4, 3]);
-        ctx.lineDashOffset = Fig.reduced() ? 0 : -now / 90;
-        ctx.strokeRect(bx, by, bw, bh);
-        ctx.setLineDash([]);
-        ctx.font = "9px ui-monospace, SFMono-Regular, Menlo, monospace";
-        ctx.textAlign = "center";
-        ctx.fillStyle = P.accent;
-        const aliLab = "alibaba keeps";
-        if (by > py + 12) {
-          ctx.textBaseline = "bottom";
-          ctx.fillText(aliLab, bx + bw / 2, by - 3);
-        } else {
-          ctx.textBaseline = "top";
-          ctx.fillText(aliLab, bx + bw / 2, by + 4);
-        }
-        ctx.restore();
-      }
-
-      // readout: tokens + $ from the same count (tok); alibaba line when capped
-      const cost13 = ((tok * 13) / 1e6) * ALI_PRICE;
-      const costA13 = ((tokA * 13) / 1e6) * ALI_PRICE;
+      // readout: tokens + $ from the same count (tok)
+      const cost13 = (((tok + 2) * 13) / 1e6) * PRICE;
       const rx = narrow ? px : px + pageW + 22;
       const lhR = narrow ? 15 : 18;
       let y = narrow ? py + pageH + 10 : py;
@@ -198,32 +154,22 @@
       );
       line("1 token = 32\u00D732 px", P.mute);
       y += 3;
-      line(tok.toLocaleString() + " tokens/page", P.accent);
-      line("\u00D713 pages = " + (tok * 13).toLocaleString(), P.ink);
-      line("\u2248 $" + cost13.toFixed(4) + " @ $0.425/M", P.ink);
-      if (aliClipped) {
-        line(
-          "alibaba would bill " +
-            tokA.toLocaleString() +
-            " \u2192 $" +
-            costA13.toFixed(4),
-          P.mute,
-        );
-      }
+      line(tok.toLocaleString() + " tokens/page (+2 billed)", P.accent);
+      line("13 pages = " + ((tok + 2) * 13).toLocaleString() + " tokens", P.ink);
+      line("\u2248 $" + cost13.toFixed(4) + " at $0.06/M", P.ink);
       y += 3;
       line(
         dpi > CEIL_DPI
-          ? "over 16.7M px\u00B2 budget \u2192 resized"
-          : "fits budget (ceiling: " + CEIL_DPI + " dpi)",
+          ? "over the 16.7M px\u00B2 budget, resized"
+          : "fits the budget (ceiling " + CEIL_DPI + " dpi)",
         P.mute,
       );
-      if (!aliClipped) line("alibaba cap: not hit yet", P.mute);
 
       ctx.fillStyle = P.ink;
       ctx.font = "11px ui-monospace, SFMono-Regular, Menlo, monospace";
       ctx.textAlign = "left";
       ctx.textBaseline = "top";
-      let head = "Letter @ " + dpiR + " dpi \u2192 tokens";
+      let head = "Letter page at " + dpiR + " dpi";
       while (ctx.measureText(head).width > w - 24 && head.length > 8)
         head = head.slice(0, -1);
       ctx.fillText(head, px, 8);
@@ -244,7 +190,7 @@
       const tickLabs = narrow
         ? [
             { d: 100, lab: "100" },
-            { d: 165, lab: "165" },
+            { d: 200, lab: "200" },
             { d: 300, lab: "300" },
             { d: 423, lab: "423" },
           ]
@@ -294,7 +240,7 @@
 
     Fig.caption(
       el,
-      "solid = fits budget \u00B7 dashed = alibaba keeps \u00B7 blur = over-budget",
+      "grid cell = one token (32\u00D732 px) \u00B7 blur = over budget, resized before encoding",
     );
 
     Fig.animate(cv, draw); // managed loop: pauses offscreen, honors reduced motion

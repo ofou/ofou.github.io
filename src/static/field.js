@@ -505,6 +505,7 @@
     "globe",
     "waves",
     "grid",
+    "router",
   ];
   const S = Object.fromEntries(SCENES.map((n, i) => [n, i]));
   const plateScene = plates.map((p) =>
@@ -534,6 +535,7 @@
     [S.ridgeline]: [4.25, 2.4],
     [S.globe]: [3.1, 3.1],
     [S.waves]: [4.1, 2.8],
+    [S.router]: [4.4, 2.3],
   };
 
   const FOV = 34 * DEG;
@@ -554,6 +556,7 @@
     { d: 6.5, yaw: 0, pitch: 0.06, m: 0.12 }, // globe
     { d: 6.6, yaw: 0, pitch: 0.72, m: 0.1 }, // waves
     { d: D0, yaw: 0, pitch: 0, m: 0 }, // grid
+    { d: 7.0, yaw: -0.42, pitch: 0.2, m: 0.12 }, // router
   ];
   const SCREEN = (s) => s === S.paper || s === S.grid;
 
@@ -1224,6 +1227,253 @@
     return finish(sc, 92);
   }
 
+  /* The PDF post: a stack of pages, the parser ring, four engine lanes
+     (native, text, OCR, page images), the router hub and eight hosts on a
+     ring. The shader flies the pages; this geometry is mirrored there, so
+     change both together. */
+  const RT_HUE = [0.04, 0.53, 0.76, 0.38];
+  const RT_W = 0.36;
+  const RT_H = 0.46;
+  const rtHost = (h) => {
+    const a = (h * Math.PI) / 4 + Math.PI / 8;
+    return [1.95, 0.82 * Math.sin(a), 0.82 * Math.cos(a)];
+  };
+  const rtLane = (k) => [0, k < 2 ? 0.2 : -0.2, k === 0 || k === 2 ? 0.2 : -0.2];
+  // A cubic with handles along x, a third of the way in: S-curves that
+  // leave and arrive level, at the same speed as the straight parts.
+  const rtCurve = (a, b, s) => {
+    const d = (b[0] - a[0]) / 3;
+    const q = 1 - s;
+    const w0 = q * q * q;
+    const w1 = 3 * q * q * s;
+    const w2 = 3 * q * s * s;
+    const w3 = s * s * s;
+    return [
+      w0 * a[0] + w1 * (a[0] + d) + w2 * (b[0] - d) + w3 * b[0],
+      (w0 + w1) * a[1] + (w2 + w3) * b[1],
+      (w0 + w1) * a[2] + (w2 + w3) * b[2],
+    ];
+  };
+  // Hosts 1 and 6 take a raw PDF. Native pages mostly try a host that
+  // refuses them first and bounce; the other lanes go anywhere.
+  const rtFinal = (k, j) => (k === 0 ? (j % 2 === 0 ? 1 : 6) : (j * 3 + k * 2 + 1) % 8);
+  const rtFirst = (k, j) => {
+    if (k !== 0 || j === 1) return rtFinal(k, j);
+    const i = (j * 5 + 2) % 6;
+    return i < 1 ? 0 : i < 5 ? i + 1 : 7;
+  };
+  function rtCenter(u, k, j) {
+    const C0 = [-0.62, 0, 0];
+    const H0 = [0.9, 0, 0];
+    const lo = rtLane(k);
+    const L0 = [-0.32, lo[1], lo[2]];
+    const L1 = [0.42, lo[1], lo[2]];
+    const F = rtHost(rtFirst(k, j));
+    const D = rtHost(rtFinal(k, j));
+    if (u < 0.279) {
+      const s = clamp((u - 0.03) / 0.249, 0, 1);
+      const c = rtCurve([-1.9, 0, 0], C0, s);
+      c[1] += 0.12 * Math.sin(Math.PI * s) ** 2;
+      return c;
+    }
+    if (u < 0.338) return rtCurve(C0, L0, (u - 0.279) / 0.059);
+    if (u < 0.482) return L0.map((v, i) => v + (L1[i] - v) * ((u - 0.338) / 0.144));
+    if (u < 0.575) return rtCurve(L1, H0, (u - 0.482) / 0.093);
+    if (u < 0.78) return rtCurve(H0, F, (u - 0.575) / 0.205);
+    if (F !== D && u < 0.92) {
+      const s = (u - 0.78) / 0.14;
+      const q = 1 - s;
+      const w = [q * q * q, 3 * q * q * s, 3 * q * s * s, s * s * s];
+      return [0, 1, 2].map((i) => {
+        const back = i === 0 ? 0.5 : 0;
+        return w[0] * F[i] + w[1] * (F[i] - back) + w[2] * (D[i] - back) + w[3] * D[i];
+      });
+    }
+    return D;
+  }
+  function rtSize(u) {
+    let z = 1 + (0.5 - 1) * smooth(0.03, 0.279, u);
+    z += (0.46 - z) * smooth(0.279, 0.338, u);
+    z += (0.3 - z) * smooth(0.482, 0.575, u);
+    return z + (0.36 - z) * smooth(0.575, 0.7, u);
+  }
+  // One page in page units (-0.5..0.5 each way): outline with a folded
+  // corner (0), a heading and paragraphs of text (1), faint paper (2).
+  function pageDots(n, r) {
+    const W = RT_W;
+    const H = RT_H;
+    const F = 0.075;
+    const nb = Math.round(n * 0.3);
+    const nt = Math.round(n * 0.46);
+    const nf = n - nb - nt;
+    const out = [];
+    const along = (pts, count, closed) => {
+      const segs = [];
+      let total = 0;
+      for (let i = 1; i < pts.length; i++) {
+        const l = Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]);
+        segs.push(l);
+        total += l;
+      }
+      for (let c = 0; c < count; c++) {
+        let d = (c / (closed ? count : Math.max(1, count - 1))) * total;
+        let i = 0;
+        while (i < segs.length - 1 && d > segs[i]) d -= segs[i++];
+        const f = Math.min(1, d / segs[i]);
+        const [x0, y0] = pts[i];
+        const [x1, y1] = pts[i + 1];
+        out.push([x0 + (x1 - x0) * f, y0 + (y1 - y0) * f, 0]);
+      }
+    };
+    const nfold = Math.round(nb * 0.12);
+    along(
+      [
+        [-W / 2, -H / 2],
+        [W / 2, -H / 2],
+        [W / 2, H / 2 - F],
+        [W / 2 - F, H / 2],
+        [-W / 2, H / 2],
+        [-W / 2, -H / 2],
+      ],
+      nb - nfold,
+      true,
+    );
+    along(
+      [
+        [W / 2 - F, H / 2],
+        [W / 2 - F, H / 2 - F],
+        [W / 2, H / 2 - F],
+      ],
+      nfold,
+      false,
+    );
+    const x0 = -W / 2 + 0.045;
+    const wMax = W - 0.09;
+    let y = H / 2 - 0.075;
+    const lines = [
+      [x0, y, wMax * 0.5],
+      [x0, y - 0.012, wMax * 0.5],
+    ];
+    y -= 0.06;
+    let run = 0;
+    while (y > -H / 2 + 0.05) {
+      const last = run >= 2 + ((r() * 3) | 0);
+      lines.push([x0, y, wMax * (last ? 0.3 + r() * 0.35 : 0.78 + r() * 0.22)]);
+      y -= last ? 0.05 : 0.031;
+      run = last ? 0 : run + 1;
+    }
+    const step = lines.reduce((t, l) => t + l[2], 0) / Math.max(1, nt);
+    for (const [lx, ly, w] of lines) {
+      const k = Math.max(1, Math.round(w / step));
+      for (let i = 0; i < k; i++) out.push([lx + ((i + 0.5) * w) / k, ly, 1]);
+    }
+    for (let i = 0; i < nf; i++) out.push([(r() - 0.5) * (W - 0.03), (r() - 0.5) * (H - 0.03), 2]);
+    return out.map(([x, yy, t]) => [x / W, yy / H, t]);
+  }
+  function genRouter() {
+    const sc = alloc();
+    const r = mulberry32(111);
+    const q = N / 16384;
+    const kp = Math.max(160, Math.round(540 * q));
+    const C0 = [-0.62, 0, 0];
+    const H0 = [0.9, 0, 0];
+    // The stack: the next page on top, the outlines of four more behind.
+    for (const [lx, ly, t] of pageDots(kp, mulberry32(300)))
+      put(sc, -1.9 + lx * RT_W, ly * RT_H, 0, t === 2 ? 0.009 : 0.012, 0, 0, 0, 0);
+    for (let i = 1; i <= 4; i++)
+      for (const [lx, ly, t] of pageDots(kp, mulberry32(300 + i)))
+        if (t === 0)
+          put(sc, -1.9 + i * 0.022 + lx * RT_W, -i * 0.016 + ly * RT_H, -i * 0.05, 0.011, i / 10, 0, 0, 0);
+    // The parser ring, three strands and a few sparks, and the router hub.
+    const nr = Math.round(250 * q);
+    [0.47, 0.5, 0.53].forEach((rad, si) => {
+      for (let i = 0; i < nr; i++) {
+        const a = (i / nr) * TAU + si * 0.37;
+        put(sc, C0[0] + (si - 1) * 0.012, rad * Math.sin(a), rad * Math.cos(a), 0.012, si * 0.3, 1.25, 0, 0);
+      }
+    });
+    for (let i = 0; i < 9; i++) {
+      const a = (i / 9) * TAU;
+      put(sc, C0[0], 0.5 * Math.sin(a), 0.5 * Math.cos(a), 0.028, 1, 1.25, 0, 0);
+    }
+    const nh = Math.round(110 * q);
+    for (let i = 0; i < nh; i++) {
+      const a = (i / nh) * TAU;
+      put(sc, H0[0], 0.12 * Math.sin(a), 0.12 * Math.cos(a), 0.013, 0, 1.75, 0, 0);
+    }
+    for (let i = 0; i < Math.round(50 * q); i++) {
+      const d = sphereDir(r);
+      put(sc, H0[0] + d[0] * 0.045, d[1] * 0.045, d[2] * 0.045, 0.012, 0, 1.75, 0, 0);
+    }
+    // Hosts: small wire cubes.
+    const e = 0.075;
+    const ne = Math.max(6, Math.round(12 * Math.sqrt(q)));
+    const edges = [];
+    for (const ax of [0, 1, 2])
+      for (const sa of [-1, 1])
+        for (const sb of [-1, 1]) {
+          const A = [0, 0, 0];
+          const B = [0, 0, 0];
+          const [o1, o2] = [0, 1, 2].filter((v) => v !== ax);
+          A[ax] = -1;
+          B[ax] = 1;
+          A[o1] = B[o1] = sa;
+          A[o2] = B[o2] = sb;
+          edges.push([A, B]);
+        }
+    for (let h = 0; h < 8; h++) {
+      const c = rtHost(h);
+      for (const [A, B] of edges)
+        for (let i = 0; i <= ne; i++) {
+          const s = i / ne;
+          put(sc, c[0] + e * (A[0] + (B[0] - A[0]) * s), c[1] + e * (A[1] + (B[1] - A[1]) * s),
+            c[2] + e * (A[2] + (B[2] - A[2]) * s), 0.011, h / 8, 2, 0, 0);
+        }
+    }
+    // Faint rails: the way in, the four lanes, the spokes and the host ring.
+    const rail = (fn, n, hue, tint) => {
+      for (let i = 0; i < n; i++) {
+        const s = (i + 0.5) / n;
+        const p = fn(s);
+        put(sc, p[0], p[1], p[2], 0.011, s, 3, hue, tint);
+      }
+    };
+    rail((s) => rtCurve([-1.68, 0, 0], C0, s), Math.round(90 * q), 0.38, 0.1);
+    for (let k = 0; k < 4; k++) {
+      const lo = rtLane(k);
+      const L0 = [-0.32, lo[1], lo[2]];
+      const L1 = [0.42, lo[1], lo[2]];
+      rail(
+        (s) =>
+          s < 0.22
+            ? rtCurve(C0, L0, s / 0.22)
+            : s < 0.68
+              ? L0.map((v, i) => v + (L1[i] - v) * ((s - 0.22) / 0.46))
+              : rtCurve(L1, H0, (s - 0.68) / 0.32),
+        Math.round(120 * q),
+        RT_HUE[k],
+        0.55,
+      );
+    }
+    for (let h = 0; h < 8; h++) rail((s) => rtCurve(H0, rtHost(h), s), Math.round(70 * q), 0.38, 0.12);
+    rail((s) => [1.95, 0.82 * Math.sin(s * TAU), 0.82 * Math.cos(s * TAU)], Math.round(240 * q), 0.38, 0.12);
+    // Sixteen pages in flight, four per lane, evenly spaced in time. Each
+    // sits where it is at time zero, so the intro lands on the right spot.
+    for (let i = 0; i < 16; i++) {
+      const k = i % 4;
+      const j = (i / 4) | 0;
+      const ph = i / 16;
+      const c = rtCenter(ph, k, j);
+      const z = rtSize(ph);
+      for (const [lx, ly, t] of pageDots(kp, mulberry32(400 + i))) {
+        const code = t * 64 + k * 16 + j;
+        put(sc, c[0] + lx * RT_W * z, c[1] + ly * RT_H * z, c[2], t === 2 ? 0.011 : t === 1 ? 0.013 : 0.014,
+          ph, 4 + (code + 0.5) / 256, lx, ly);
+      }
+    }
+    return finish(sc, 112);
+  }
+
   /* ---------- GL ---------- */
 
   const VERT = `#version 300 es
@@ -1293,6 +1543,61 @@ float vnoise(vec2 p) {
   f = f * f * (3.0 - 2.0 * f);
   return mix(mix(hash(i), hash(i + vec2(1.0, 0.0)), f.x),
              mix(hash(i + vec2(0.0, 1.0)), hash(i + vec2(1.0, 1.0)), f.x), f.y);
+}
+
+// The router figure's geometry, mirrored from genRouter.
+vec3 rtHost(int h) {
+  float a = float(h) * 0.7853982 + 0.3926991;
+  return vec3(1.95, 0.82 * sin(a), 0.82 * cos(a));
+}
+vec3 rtLane(int k) {
+  return vec3(0.0, k < 2 ? 0.2 : -0.2, (k == 0 || k == 2) ? 0.2 : -0.2);
+}
+vec3 rtCurve(vec3 a, vec3 b, float s) {
+  float d = (b.x - a.x) / 3.0;
+  float q = 1.0 - s;
+  return q * q * q * a + 3.0 * q * q * s * (a + vec3(d, 0.0, 0.0))
+    + 3.0 * q * s * s * (b - vec3(d, 0.0, 0.0)) + s * s * s * b;
+}
+int rtFinal(int k, int j) {
+  return k == 0 ? (j % 2 == 0 ? 1 : 6) : (j * 3 + k * 2 + 1) % 8;
+}
+int rtFirst(int k, int j) {
+  if (k != 0 || j == 1) return rtFinal(k, j);
+  int i = (j * 5 + 2) % 6;
+  return i < 1 ? 0 : (i < 5 ? i + 1 : 7);
+}
+float rtHue(int k) {
+  return k == 0 ? 0.04 : (k == 1 ? 0.53 : (k == 2 ? 0.76 : 0.38));
+}
+vec3 rtCenter(float u, int k, int j) {
+  vec3 C0 = vec3(-0.62, 0.0, 0.0);
+  vec3 H0 = vec3(0.9, 0.0, 0.0);
+  vec3 L0 = vec3(-0.32, 0.0, 0.0) + rtLane(k);
+  vec3 L1 = vec3(0.42, 0.0, 0.0) + rtLane(k);
+  int f = rtFirst(k, j);
+  int h = rtFinal(k, j);
+  vec3 F = rtHost(f);
+  vec3 D = rtHost(h);
+  if (u < 0.279) {
+    float s = clamp((u - 0.03) / 0.249, 0.0, 1.0);
+    vec3 c = rtCurve(vec3(-1.9, 0.0, 0.0), C0, s);
+    float w = sin(PI * s);
+    c.y += 0.12 * w * w;
+    return c;
+  }
+  if (u < 0.338) return rtCurve(C0, L0, (u - 0.279) / 0.059);
+  if (u < 0.482) return mix(L0, L1, (u - 0.338) / 0.144);
+  if (u < 0.575) return rtCurve(L1, H0, (u - 0.482) / 0.093);
+  if (u < 0.78) return rtCurve(H0, F, (u - 0.575) / 0.205);
+  if (f != h && u < 0.92) {
+    // Refused: back out toward the hub and on to a host that takes it.
+    float s = (u - 0.78) / 0.14;
+    float q = 1.0 - s;
+    vec3 back = vec3(0.5, 0.0, 0.0);
+    return q * q * q * F + 3.0 * q * q * s * (F - back) + 3.0 * q * s * s * (D - back) + s * s * s * D;
+  }
+  return D;
 }
 
 struct Pt { vec3 p; float s; vec3 c; float a; };
@@ -1482,6 +1787,114 @@ Pt scene(int sc, vec4 P, vec4 X, vec4 seed, float rev, float age) {
       hue = 0.52 + 0.42 * h;
       s *= 0.7 + 0.75 * abs(h);
       glow = max(h, 0.0) * 0.5;
+    } else if (sc == 11) {
+      float kind = floor(X.y);
+      float cyc = t / 14.0;
+      if (kind > 3.5) {
+        // A page in flight. The ring is the parser: after it the free
+        // parser keeps only the text, OCR scans the page, page images
+        // break into tiles, and native passes the file through.
+        int code = int(fract(X.y) * 256.0);
+        int part = code / 64;
+        int k = (code / 16) % 4;
+        int j = code % 16;
+        float u = fract(cyc + X.x);
+        bool bounce = rtFirst(k, j) != rtFinal(k, j);
+        float uEnd = bounce ? 0.92 : 0.78;
+        float sz = mix(1.0, 0.5, smoothstep(0.03, 0.279, u));
+        sz = mix(sz, 0.46, smoothstep(0.279, 0.338, u));
+        sz = mix(sz, 0.3, smoothstep(0.482, 0.575, u));
+        sz = mix(sz, 0.36, smoothstep(0.575, 0.7, u));
+        float gone = smoothstep(uEnd, uEnd + 0.05, u);
+        float tf = smoothstep(0.262, 0.3, u);
+        vec2 l = X.zw;
+        if (k == 3) {
+          vec2 g = vec2(4.0, 5.0);
+          vec2 cen = (floor((l + 0.5) * g) + 0.5) / g - 0.5;
+          l = mix(l, cen + (l - cen) * 0.55, tf);
+        }
+        vec3 off = rotY(vec3(l.x * 0.36, l.y * 0.46, 0.0), 0.3 * sin(u * 11.0 + float(j) * 1.7 + float(k)));
+        p = rtCenter(u, k, j) + off * sz;
+        hue = rtHue(k);
+        tint = mix(0.1, 0.9, tf);
+        a = smoothstep(0.0, 0.025, u) * (1.0 - gone) * (part == 2 ? 0.32 : (part == 1 ? 0.9 : 1.0));
+        s *= mix(1.0, sz, 0.45) * (1.0 - gone);
+        if (k == 1 && part != 1) {
+          a *= 1.0 - tf;
+          s *= 1.0 - 0.6 * tf;
+        }
+        if (k == 2) {
+          float scan = 0.55 - 1.1 * fract(t * 0.75 + float(j) * 0.37);
+          float band = exp(-pow((X.w - scan) * 14.0, 2.0)) * tf;
+          glow = band;
+          s *= 1.0 + 0.9 * band;
+        }
+        if (bounce) {
+          float hit = exp(-pow((u - 0.78) * 50.0, 2.0));
+          hue = mix(hue, 1.0, hit);
+          tint = max(tint, hit);
+          glow = max(glow, hit);
+        }
+      } else if (kind > 2.5) {
+        // Rails, with a slow shimmer running along them.
+        float sh = exp(-pow((fract(X.x - t * 0.12) - 0.5) * 9.0, 2.0));
+        hue = X.z;
+        tint = X.w;
+        a = 0.3 + 0.3 * sh;
+        glow = 0.3 * sh;
+      } else if (kind > 1.5) {
+        // A host. It lights in the lane's colour when a page lands, and
+        // flashes rose when it refuses a raw PDF.
+        int h = int(X.x * 8.0 + 0.5);
+        vec3 hc = rtHost(h);
+        p = hc + rotY(rotX(p - hc, 0.5), t * 0.25 + float(h) * 0.8);
+        bool acc = h == 1 || h == 6;
+        hue = 0.38;
+        tint = acc ? 0.55 : 0.08;
+        float lh = acc ? 0.04 : 0.38;
+        float lit = 0.0;
+        float no = 0.0;
+        for (int i = 0; i < 16; i++) {
+          int kk = i % 4;
+          int jj = i / 4;
+          float ui = fract(cyc + float(i) / 16.0);
+          int f = rtFirst(kk, jj);
+          int d = rtFinal(kk, jj);
+          float e1 = exp(-pow((ui - 0.79) * 30.0, 2.0));
+          if (f == h && f != d) no = max(no, e1);
+          if (d == h) {
+            float e = f == d ? e1 : exp(-pow((ui - 0.93) * 30.0, 2.0));
+            if (e > lit) {
+              lit = e;
+              lh = rtHue(kk);
+            }
+          }
+        }
+        hue = mix(mix(acc ? 0.04 : 0.38, lh, lit), 1.0, no);
+        tint = max(tint, max(lit, no));
+        glow = max(lit, no);
+        s *= 1.0 + 0.9 * glow;
+        a = 0.75 + 0.25 * glow;
+      } else if (kind > 0.5) {
+        // The parser ring (three strands, a few sparks) and the router hub:
+        // both turn, and pulse as each page passes through.
+        bool hub = fract(X.y) > 0.5;
+        vec3 c0 = hub ? vec3(0.9, 0.0, 0.0) : vec3(-0.62, 0.0, 0.0);
+        float spark = step(0.95, X.x);
+        float spin = hub ? 0.9 : (spark > 0.5 ? 0.7 : (X.x > 0.45 ? -0.22 : 0.3));
+        p = c0 + rotX(p - c0, t * spin);
+        float at = hub ? 0.575 : 0.279;
+        float d = (fract(cyc * 16.0 - at * 16.0 + 0.5) - 0.5) / 16.0;
+        float pulse = exp(-pow(d * 45.0, 2.0));
+        hue = 0.38;
+        tint = 0.3 + 0.6 * pulse;
+        glow = max(pulse, 0.6 * spark);
+        s *= (1.0 + 0.7 * pulse);
+      } else {
+        // The stack: the outline of each page behind fades with depth.
+        a = 1.0 - X.x * 1.6;
+        tint = 0.0;
+      }
     }
     p *= uFit;
     s *= uFit;
@@ -1776,6 +2189,7 @@ void main() {
     [S.ridgeline]: genRidge,
     [S.globe]: genGlobe,
     [S.waves]: genWaves,
+    [S.router]: genRouter,
   };
   const used = new Set(plateScene);
   function buildAll() {

@@ -1,49 +1,55 @@
 /* pdf-endpoints.js — the live endpoint table as a figure: quant, context,
-   pricing bars (in/out per M tokens), cache pricing, 30m uptime.
+   pricing bars (in/out per M tokens), cache pricing, 1-day uptime.
    Rows re-sort with a glide animation when the metric chip changes.
-   Data snapshot: /models/qwen/qwen3.8-27b/endpoints, 2026-08-24. */
+   Data snapshot: /models/qwen/qwen4-35b-a3b/endpoints, 2026-12-07.
+   nativePdf = answered a pinned engine:"native" request with a raw PDF. */
 (function () {
   Fig.register("pdf-endpoints", function (el) {
-    const cv = Fig.canvas(el, 320);
+    const cv = Fig.canvas(el, 380);
     Fig.frame(cv);
     const ctx = cv.ctx;
 
-    // [slug, quant, ctx, maxOut, $in/M, $out/M, $cacheRead/M, $cacheWrite/M, up30m, nativePdf]
+    // [tag, quant, ctx, maxOut, $in/M, $out/M, $cacheRead/M, $cacheWrite/M, up1d, nativePdf]
     const ROWS = [
-      ["chutes", "fp8", 262144, 65536, 0.35, 2.75, 0.035, null, 97.0, false],
-      ["coreweave", "fp8", 262144, 262144, 0.4, 3.0, 0.15, null, 96.3, false],
-      ["akashml", "bf16", 262144, 131072, 0.4, 3.0, 0.05, null, 99.8, false],
-      ["alibaba", "?", 1e6, 131072, 0.425, 2.55, 0.085, 0.53125, 100, false],
-      ["reka", "fp8", 262144, 131072, 0.45, 3.2, 0.05, null, 100, false],
-      ["venice", "fp8", 262144, 65536, 0.45, 3.2, null, null, 98.9, true],
-      ["parasail", "fp8", 262144, 262144, 0.45, 3.2, null, null, 99.7, false],
-      ["io-net", "fp8", 65500, 65536, 0.48, 3.4, 0.25, null, 99.8, false],
+      ["primeintellect/flex", "fp8", 1048576, 65536, 0.03, 0.18, 0.0015, null, 100, false],
+      ["chutes/fp4", "fp4", 1048576, 65536, 0.039, 0.29, 0.0029, null, 97.6, false],
+      ["venice/fp8", "fp8", 500000, 65536, 0.04, 0.3, null, null, 100, true],
+      ["io-net/fp8", "fp8", 262144, 65536, 0.06, 0.36, 0.003, null, 100, false],
+      ["makora/fp4", "fp4", 1048576, 262144, 0.06, 0.36, 0.003, null, 100, false],
+      ["featherless/bf16", "bf16", 1048576, 32768, 0.06, 0.36, 0.003, null, 99.9, false],
+      ["primeintellect/fp8", "fp8", 1048576, 65536, 0.06, 0.36, 0.003, null, 99.2, false],
+      ["morph/fp8", "fp8", 1048576, 131072, 0.06, 0.36, 0.003, null, 0, false],
+      ["akashml/fp8", "fp8", 1048576, 262144, 0.06, 0.36, 0.003, null, 99.7, false],
+      ["alibaba", "?", 1000000, 131072, 0.06, 0.36, 0.003, 0.075, 100, true],
+      ["primeintellect/fast", "fp8", 1048576, 65536, 0.12, 0.72, 0.006, null, 99.9, false],
     ];
     // uptime bar scales from 94 so a few points of difference stay visible
+    // prices print as listed, except dimes get two decimals ($0.30, not $0.3)
+    const usd = (v) => "$" + (v >= 0.1 ? v.toFixed(2) : String(v));
     const MODES = [
       {
         label: "$ / M output tok",
         get: (r) => r[5],
-        max: 3.4,
-        fmt: (v) => "$" + v,
+        max: 0.72,
+        fmt: usd,
         best: "low",
       },
       {
         label: "$ / M input tok",
         get: (r) => r[4],
-        max: 0.48,
-        fmt: (v) => "$" + v,
+        max: 0.12,
+        fmt: usd,
         best: "low",
       },
       {
         label: "$ / M cached-in",
         get: (r) => r[6],
-        max: 0.25,
-        fmt: (v) => "$" + v,
+        max: 0.006,
+        fmt: usd,
         best: "low",
       },
       {
-        label: "uptime 30m",
+        label: "uptime 1d",
         get: (r) => r[8],
         min: 94,
         max: 100,
@@ -56,20 +62,12 @@
     let sortStart = performance.now() - 1e4; // row glide (wall-clock)
     let chips = [];
 
-    // provider logos (small favicons under /static/images/providers/<slug>.png)
-    const LOGOS = {};
-    ROWS.forEach((r) => {
-      const img = new Image();
-      img.onload = () => {
-        LOGOS[r[0]] = img;
-        cv.redraw && cv.redraw();
-      };
-      img.src = "/static/images/providers/" + r[0] + ".png";
-    });
-
     const ease = (t) => 1 - Math.pow(1 - Math.min(Math.max(t, 0), 1), 3);
     const fmtCtx = (n) =>
-      n >= 1e6 ? "1M" : n >= 1000 ? Math.round(n / 1024) + "K" : n;
+      n >= 1e6 ? "1M" : n >= 1000 ? Math.round(n / 1000) + "K" : n;
+    // narrow screens: shorten the long PrimeIntellect tags
+    const shortTag = (t, narrow) =>
+      narrow ? t.replace("primeintellect", "prime") : t;
 
     // rank[i] = vertical slot of ROWS[i] under the current metric (best at top)
     const ranksFor = (mm) => {
@@ -116,7 +114,7 @@
       const showUp = mode !== 3; // uptime metric already owns the bar
       const rowH = (h - 34) / ROWS.length;
       const xLabel = 8;
-      const nameW = narrow ? Math.min(78, w * 0.22) : 88;
+      const nameW = narrow ? Math.min(96, w * 0.27) : 132;
       const xQuant = xLabel + nameW + 6;
       const xCtx = xQuant + (narrow ? 0 : 36);
       const xBar = narrow ? xQuant + 34 : xCtx + 40;
@@ -132,7 +130,7 @@
       if (!narrow) ctx.fillText("ctx", xCtx, 12);
       ctx.fillText(m.label + " \u2193", xBar, 12);
       ctx.textAlign = "right";
-      if (showUp) ctx.fillText("up 30m", w - 14, 12);
+      if (showUp) ctx.fillText("up 1d", w - 14, 12);
 
       // draw back-to-front by animated slot so gliding rows overlap sanely
       const order = ROWS.map((_, i) => i).sort(
@@ -144,7 +142,7 @@
         const val = m.get(r);
 
         if (r[9]) {
-          // native-pdf row (venice): subtle wash band
+          // native-pdf rows (venice, alibaba): subtle wash band
           ctx.fillStyle = P.wash;
           ctx.fillRect(2, y - rowH / 2 + 1, w - 4, rowH - 2);
         }
@@ -152,27 +150,21 @@
         ctx.textAlign = "left";
         ctx.fillStyle = P.ink;
         ctx.font = "10px ui-monospace, SFMono-Regular, Menlo, monospace";
-        const logo = LOGOS[r[0]];
-        if (logo) {
-          const s = 12;
-          ctx.save();
-          ctx.globalAlpha = 0.92;
-          ctx.drawImage(logo, xLabel, y - s / 2, s, s);
-          ctx.restore();
-        }
-        const nameX = xLabel + (logo ? 16 : 0);
-        let name = r[0];
+        const nameX = xLabel;
+        const full = shortTag(r[0], narrow);
+        let name = full;
         while (
           ctx.measureText(name).width > xQuant - nameX - 6 &&
           name.length > 3
         )
           name = name.slice(0, -1);
-        if (name !== r[0]) name = name.slice(0, -1) + "\u2026";
+        if (name !== full) name = name.slice(0, -1) + "\u2026";
+        ctx.fillStyle = r[8] === 0 ? P.mute : P.ink;
         ctx.fillText(name, nameX, y);
         ctx.fillStyle = r[1] === "bf16" ? P.accent : P.mute;
         ctx.fillText(r[1], xQuant, y);
         if (!narrow) {
-          ctx.fillStyle = r[2] === 1e6 ? P.accent : r[2] < 1e5 ? P.mute : P.ink;
+          ctx.fillStyle = r[2] >= 1e6 ? P.accent : r[2] < 3e5 ? P.mute : P.ink;
           ctx.fillText(fmtCtx(r[2]), xCtx, y);
         }
 
@@ -247,7 +239,7 @@
 
     Fig.caption(
       el,
-      "best metric at top \u00B7 wash/\u25C6 pdf = only native file host \u00B7 \u2014 = no cache-read price",
+      "best at top \u00B7 \u25C6 = took a raw PDF when pinned (Dec 7) \u00B7 \u2014 = no cache price \u00B7 morph was down",
     );
 
     Fig.animate(cv, draw);

@@ -1,38 +1,27 @@
-/* pdf-cost-race.js — the four measured ingestion paths race in real time.
+/* pdf-cost-race.js — the five measured ingestion paths race in real time.
    Lane speed is true to measured latency; when a lane finishes, a cost bar
-   grows under it (scaled to the $0.0342 max) — the punchline is that the
-   slowest lane is also 6x the cost. Data: 13-page contract, 2026-08-24. */
+   grows under it, scaled to the most expensive lane (mistral-ocr).
+   Data: 13-page born-digital contract on qwen/qwen4-35b-a3b, 2026-12-07.
+   Latencies are medians where a path ran more than once. */
 (function () {
   Fig.register("pdf-cost-race", function (el) {
-    const cv = Fig.canvas(el, 318);
+    const cv = Fig.canvas(el, 360);
     Fig.frame(cv);
     const ctx = cv.ctx;
 
     // measured: [label, latency s, cost $, fidelity note, good]
-    // labels mirror the post table; race math still uses the mid/anchor latency.
     const LANES = [
-      ["native @ venice", 7.4, 0.0061, "12/13 pages", true],
-      [
-        "images 100dpi \u00B7 ~16s (10\u201324)",
-        16.0,
-        0.0078,
-        "13/13 + signatures",
-        true,
-      ],
-      ["cloudflare-ai, unpinned", 38.5, 0.0051, "13/13", true],
-      [
-        "mistral-ocr, unpinned",
-        45.1,
-        0.0342,
-        "9/13 \u00B7 6\u00D7 cost",
-        false,
-      ],
+      ["native @ venice", 3.2, 0.00031, "13/13 pages \u00B7 reads the text layer", true],
+      ["native @ alibaba", 16.1, 0.0022, "13/13 pages \u00B7 saw the round stamp", true],
+      ["page images, 100 dpi (5 hosts)", 4.2, 0.00078, "13/13 pages \u00B7 all fields", true],
+      ["cloudflare-ai", 2.7, 0.0003, "13/13 pages \u00B7 all fields", true],
+      ["mistral-ocr (or no engine)", 5.0, 0.0263, "said 10 pages \u00B7 87\u00D7 the free parser", false],
     ];
-    const T_MAX = 45.1,
-      COST_MAX = 0.0342;
+    const T_MAX = 16.1,
+      COST_MAX = 0.0263;
     const T_SCALE = 6.5; // real seconds compressed: race lasts ~7s
-    const HOLD = 8; // race-seconds between cycles (~1.2s real)
-    const HOLD_LAST = 22; // ~3s real — long enough to read the 6× bar
+    const HOLD = 4; // race-seconds between cycles (~1.6s real)
+    const HOLD_LAST = 8; // ~3s real at this T_MAX: time to read the OCR bar
     const MAX_CYCLES = 2;
     let cycles = 0,
       done = false;
@@ -74,7 +63,7 @@
     legend.style.cssText =
       "margin:0;font:10px/1.35 ui-monospace,SFMono-Regular,Menlo,monospace";
     legend.textContent =
-      "track = latency \u00B7 bar = $ vs OCR max \u00B7 \u2713/\u2717 = field fidelity";
+      "track = latency \u00B7 bar = cost, scaled to the OCR lane \u00B7 \u2713/\u2717 = got the page count";
     const chip = Fig.chip("replay", resetRace);
     chip.style.whiteSpace = "nowrap";
     head.append(legend, chip);
@@ -174,7 +163,7 @@
         const yRes = yCost + 15;
         const prog = started ? Math.min(raceT / lat, 1) : 0;
         const px = x0 + trackW * prog;
-        const costW = trackW * (cost / COST_MAX);
+        const costW = Math.max(2, trackW * (cost / COST_MAX));
 
         ctx.fillStyle = P.ink;
         let lab = label;

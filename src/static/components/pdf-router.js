@@ -1,6 +1,8 @@
 /* pdf-router.js — animated packet-flow of OpenRouter's PDF ingestion logic.
    Auto-cycles by default; chips pin one scenario (incl. native·400).
-   Parsers and images fan out to all 8 providers; native hits one host. */
+   Parsers and images fan out to all eight live hosts of
+   qwen/qwen4-35b-a3b; a raw PDF only works pinned to venice or alibaba.
+   Outcomes measured 2026-12-07. */
 (function () {
   Fig.register("pdf-router", function (el) {
     const cv = Fig.canvas(el, 360);
@@ -8,44 +10,52 @@
     const ctx = cv.ctx;
 
     const PROVIDERS = [
+      "primeintellect",
       "chutes",
-      "coreweave",
+      "venice",
+      "io-net",
+      "makora",
+      "featherless",
       "akashml",
       "alibaba",
-      "reka",
-      "venice",
-      "parasail",
-      "io-net",
     ];
-    const VENICE = 5;
+    const VENICE = PROVIDERS.indexOf("venice"),
+      ALIBABA = PROVIDERS.indexOf("alibaba"),
+      IONET = PROVIDERS.indexOf("io-net");
+    const NATIVE = [VENICE, ALIBABA];
 
     // Short chip labels; canvas shows the fuller API detail.
     const SCEN = [
       {
         id: "native",
-        chip: "native",
+        chip: "native \u00B7 venice",
         title: "engine: native \u00B7 pinned venice",
+      },
+      {
+        id: "nativeAli",
+        chip: "native \u00B7 alibaba",
+        title: "engine: native \u00B7 pinned alibaba",
       },
       {
         id: "native400",
         chip: "native \u00B7 400",
-        title: "engine: native \u00B7 pinned alibaba",
+        title: "engine: native \u00B7 pinned io-net (or any other host)",
       },
       {
         id: "cf",
-        chip: "cloudflare",
-        title: "engine: pdf-text \u00B7 cloudflare-ai",
+        chip: "cloudflare-ai",
+        title: "engine: cloudflare-ai",
       },
       { id: "ocr", chip: "mistral-ocr", title: "engine: mistral-ocr" },
       {
         id: "omitted",
-        chip: "omitted",
-        title: "engine omitted \u00B7 silent default",
+        chip: "no engine",
+        title: "no engine named",
       },
       {
         id: "images",
         chip: "images",
-        title: "images route \u00B7 pdftoppm \u2192 png",
+        title: "page images \u00B7 pdftoppm to png",
       },
     ];
     const LEG = 800,
@@ -167,56 +177,51 @@
         engR = rightOf(g.engine);
       const parL = leftOf(g.parser),
         parR = rightOf(g.parser);
-      const ven = [g.dotX + 2, g.provY(VENICE)],
-        ali = [g.dotX + 2, g.provY(3)];
       const renL = leftOf(g.render),
         renR = rightOf(g.render);
+      const at = (i) => [g.dotX + 2, g.provY(i)];
       switch (s) {
         case 0:
           return {
             legs: [
               [pdfR, engL],
-              [engR, ven],
+              [engR, at(VENICE)],
             ],
             ok: true,
             target: VENICE,
-            note: "raw PDF \u2192 venice \u00B7 7 s \u00B7 $0.006",
+            note: "venice reads the text layer \u00B7 2.0K tokens for 4 pages",
           };
         case 1:
           return {
             legs: [
               [pdfR, engL],
-              [engR, ali],
+              [engR, at(ALIBABA)],
             ],
-            ok: false,
-            target: 3,
-            note: "other 7 \u2192 400 no file input",
+            ok: true,
+            target: ALIBABA,
+            note: "alibaba looks at the pages \u00B7 11.2K tokens for 4 pages",
           };
         case 2:
           return {
             legs: [
               [pdfR, engL],
-              [engR, parL],
-              [parR, ven],
+              [engR, at(IONET)],
             ],
-            ok: true,
-            target: -2,
-            note: "parsed \u2192 markdown \u00B7 FREE \u00B7 any provider",
-            parse: true,
-            fanout: true,
+            ok: false,
+            target: IONET,
+            note: "the other six hosts: 400, no file input",
           };
         case 3:
           return {
             legs: [
               [pdfR, engL],
               [engR, parL],
-              [parR, ven],
+              [parR, at(VENICE)],
             ],
             ok: true,
             target: -2,
-            note: "OCR \u00B7 $2 / 1000 pages \u00B7 6\u00D7 cost",
+            note: "free text extraction \u00B7 any host \u00B7 empty on scans",
             parse: true,
-            paid: true,
             fanout: true,
           };
         case 4:
@@ -224,11 +229,11 @@
             legs: [
               [pdfR, engL],
               [engR, parL],
-              [parR, ven],
+              [parR, at(VENICE)],
             ],
             ok: true,
             target: -2,
-            note: "silent default \u2192 PAID mistral-ocr",
+            note: "OCR \u00B7 $2 per 1,000 pages \u00B7 87\u00D7 the free parser here",
             parse: true,
             paid: true,
             fanout: true,
@@ -236,12 +241,26 @@
         case 5:
           return {
             legs: [
-              [pdfR, renL],
-              [renR, [g.dotX + 2, g.provY(0)]],
+              [pdfR, engL],
+              [engR, parL],
+              [parR, at(VENICE)],
             ],
             ok: true,
             target: -2,
-            note: "918 tok/page \u00B7 all 8 providers \u00B7 pinned or not",
+            note: "no engine named: paid mistral-ocr runs anyway",
+            parse: true,
+            paid: true,
+            fanout: true,
+          };
+        case 6:
+          return {
+            legs: [
+              [pdfR, renL],
+              [renR, at(0)],
+            ],
+            ok: true,
+            target: -2,
+            note: "920 tokens per page \u00B7 every host \u00B7 venice \u22643, io-net \u22648 images",
             images: true,
             fanout: true,
           };
@@ -322,11 +341,15 @@
 
       box(g.pdf, "PDF");
       box(g.engine, "engine?", onEng && phase >= 0);
+      // edges from engine? pass behind the parser box; fade it when no
+      // parser runs so the route reads as going around it, not through it
+      ctx.globalAlpha = parse ? 1 : 0.35;
       box(
         g.parser,
         p.paid ? (g.tight ? "OCR $" : "OCR  $") : "parse\u2192md",
         !!p.parse && phase >= 1,
       );
+      ctx.globalAlpha = 1;
       box(g.render, g.tight ? "pdftoppm" : "pdftoppm \u2192 png", images);
 
       // provider column
@@ -349,14 +372,12 @@
             hit = true;
           }
         }
-        if (i === VENICE) {
-          ctx.fillStyle = P.ink;
-          ctx.fillText("\u25C6", g.provX - 12, y);
-        }
         ctx.fillStyle = c;
         const markLab = g.tight && mark.includes("400") ? " \u2717" : mark;
+        // the \u25C6 goes after the name: left of it, the provider dot covers it
+        const diamond = NATIVE.includes(i) ? " \u25C6" : "";
         ctx.fillText(
-          fitText(PROVIDERS[i] + markLab, g.colW - 8),
+          fitText(PROVIDERS[i] + diamond + markLab, g.colW - 8),
           g.provX + 2,
           y,
         );
@@ -408,7 +429,7 @@
         const col = p.parse && phase >= 2 ? P.ink : P.accent;
         const last = phase === p.legs.length - 1;
         if (p.fanout && last) {
-          // fan out to ALL 8 providers
+          // fan out to every host
           const from = rightOf(images ? g.render : g.parser);
           for (let i = 0; i < PROVIDERS.length; i++)
             packet(from, [g.dotX + 2, g.provY(i)], u, P.accent, 2.4);
@@ -456,7 +477,7 @@
 
     Fig.caption(
       el,
-      "packet = request \u00B7 chips pin path \u00B7 \u25C6 = only native PDF host \u00B7 bottom = outcome",
+      "packet = request \u00B7 chips pin a path \u00B7 \u25C6 = takes a raw PDF \u00B7 bottom line = what happened",
     );
 
     Fig.animate(cv, draw);

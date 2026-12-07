@@ -1810,14 +1810,25 @@ table.prose-table th[scope="row"] {
   color: var(--ink);
 }
 
-/* Sticky stub when the bay scrolls sideways. No paper fill on the body
-   stub — only thead carries a plate. A freeze edge appears only on the
-   head corner (which already has background). */
+/* Sticky stub when the bay scrolls sideways. A freeze edge appears only
+   on the head corner. The body stub needs a fill of its own: without
+   one, the columns scrolling under it show through and two cells'
+   text overprints. The table is paper too, so the stub doesn't read
+   as a solid strip against dotted cells. :where() keeps the fill under
+   the row-hover wash. */
 .scroll-x > table.prose-table thead th:first-child,
 .scroll-x > table.prose-table tbody th[scope="row"] {
   position: sticky;
   left: 0;
   z-index: 1;
+}
+
+:where(.scroll-x > table.prose-table) {
+  background-color: var(--paper);
+}
+
+:where(.scroll-x > table.prose-table tbody) th[scope="row"] {
+  background-color: var(--paper);
 }
 
 .scroll-x > table.prose-table thead th:first-child {

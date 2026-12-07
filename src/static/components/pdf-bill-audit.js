@@ -1,8 +1,9 @@
 /* pdf-bill-audit.js — predicted vs billed visual tokens per provider.
-   The Finding-4/5 audit as a figure: pick an image size, bars MORPH from
-   their previous length to the new billed prompt-token delta; the hollow
-   marker is the smart_resize prediction (+2 tokens). 7/8 match exactly;
-   alibaba's silent cap shows as the short bar. Audit data: 2026-08-24. */
+   Pick an image size; bars morph from their previous length to the
+   billed prompt-token delta (with image minus without). The tick is the
+   smart_resize prediction + 2 vision markers. Audit of the eight live
+   hosts of qwen/qwen4-35b-a3b, 2026-12-07: every host matched at every
+   size. (In August, on qwen3.8-27b, alibaba billed 2,510 at the ceiling.) */
 (function () {
   Fig.register("pdf-bill-audit", function (el) {
     const cv = Fig.canvas(el, 300);
@@ -10,56 +11,37 @@
     const ctx = cv.ctx;
 
     const PROVIDERS = [
+      "primeintellect",
       "chutes",
-      "coreweave",
+      "venice",
+      "io-net",
+      "makora",
+      "featherless",
       "akashml",
       "alibaba",
-      "reka",
-      "venice",
-      "parasail",
-      "io-net",
     ];
+    const all = (n) => PROVIDERS.map(() => n);
     // billed deltas per size (measured); prediction = smart_resize tokens + 2
     // chip = control label; label = WxH shown on canvas
     const SIZES = [
-      {
-        chip: "50 dpi",
-        label: "425\u00D7550",
-        pred: 223,
-        billed: [223, 223, 223, 223, 223, 223, 223, 223],
-      },
-      {
-        chip: "100 dpi",
-        label: "850\u00D71100",
-        pred: 920,
-        billed: [920, 920, 920, 920, 920, 920, 920, 920],
-      },
+      { chip: "50 dpi", label: "425\u00D7550", pred: 223, billed: all(223) },
+      { chip: "100 dpi", label: "850\u00D71100", pred: 920, billed: all(920) },
+      { chip: "300 dpi", label: "2550\u00D73300", pred: 8242, billed: all(8242) },
       {
         chip: "423 \u00B7 ceiling",
         label: "3596\u00D74653",
         pred: 16242,
-        billed: [16242, 16242, 16242, 2510, 16242, 16242, 16242, 16242],
+        billed: all(16242),
       },
       {
-        chip: "600 \u00B7 still capped",
+        chip: "600 \u00B7 resized",
         label: "5100\u00D76600",
         pred: 16242,
-        billed: [16242, 16242, 16242, 2510, 16242, 16242, 16242, 16242],
+        billed: all(16242),
       },
     ];
-    let size = 2,
-      animStart = performance.now(); // default 423 dpi
-
-    // provider logos (favicons under /static/images/providers/<slug>.png)
-    const LOGOS = {};
-    PROVIDERS.forEach((p) => {
-      const img = new Image();
-      img.onload = () => {
-        LOGOS[p] = img;
-        cv.redraw && cv.redraw();
-      };
-      img.src = "/static/images/providers/" + p + ".png";
-    });
+    let size = 3,
+      animStart = performance.now(); // default: the 423 dpi ceiling
 
     // eased-from state: bar fractions of full track, values, prediction frac.
     const targetFrac = (i) =>
@@ -91,13 +73,10 @@
       const maxV = Math.max(s.pred, ...s.billed) * 1.12;
       const rowH = (h - 36) / PROVIDERS.length;
       const numW = narrow ? 58 : 86;
-      const x0 = narrow ? 64 : 96,
+      const x0 = narrow ? 84 : 104,
         x1 = w - numW;
       const nMatch = s.billed.filter((b) => b === s.pred).length;
-      const diverging = nMatch < PROVIDERS.length;
-      const status = diverging
-        ? nMatch + "/8 match \u00B7 alibaba capped"
-        : nMatch + "/8 match";
+      const status = nMatch + "/" + PROVIDERS.length + " match";
 
       ctx.font = "10px ui-monospace, SFMono-Regular, Menlo, monospace";
       ctx.textBaseline = "middle";
@@ -127,14 +106,7 @@
 
         ctx.textAlign = "left";
         ctx.fillStyle = P.ink;
-        const logo = LOGOS[prov];
-        if (logo) {
-          ctx.save();
-          ctx.globalAlpha = 0.92;
-          ctx.drawImage(logo, 8, y - 6, 12, 12);
-          ctx.restore();
-        }
-        const nameX = 8 + (logo ? 16 : 0);
+        const nameX = 8;
         let name = prov;
         while (ctx.measureText(name).width > x0 - nameX - 6 && name.length > 3)
           name = name.slice(0, -1);
@@ -180,7 +152,7 @@
         if (!match) {
           ctx.font = "9px ui-monospace, SFMono-Regular, Menlo, monospace";
           ctx.fillStyle = P.mute;
-          const call = narrow ? "\u2190 ~165 dpi" : "\u2190 silently downscaled to ~165 dpi";
+          const call = narrow ? "below prediction" : "billed below the prediction: image was shrunk";
           const cx = x0 + bw + 8;
           if (ctx.measureText(call).width + cx < x1 - 4)
             ctx.fillText(call, cx, y);

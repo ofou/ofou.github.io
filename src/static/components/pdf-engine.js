@@ -11,7 +11,7 @@
       { id: "native", chip: "native" },
       { id: "cf", chip: "cloudflare-ai" },
       { id: "ocr", chip: "mistral-ocr" },
-      { id: "unset", chip: "unset" },
+      { id: "unset", chip: "no engine" },
     ];
     let pin = -1;
     const chips = [];
@@ -312,12 +312,12 @@
         g.N,
         g.tight
           ? [
-              { t: "Model reads PDF" },
+              { t: "Host reads PDF" },
               { t: "raw bytes" },
               { t: "cost: tokens", cost: true },
             ]
           : [
-              { t: "Model reads PDF" },
+              { t: "Host reads PDF" },
               { t: "raw bytes \u2192 provider" },
               { t: "cost: input tokens", cost: true },
             ],
@@ -371,7 +371,7 @@
         },
       );
 
-      box(g.U, [{ t: "Native" }, { t: "possible?" }], {
+      box(g.U, [{ t: "Model lists" }, { t: "file input?" }], {
         diamond: true,
         stroke: H.unset,
         fill: uHot ? H.unsetWash : P.wash,
@@ -420,7 +420,7 @@
 
     Fig.caption(
       el,
-      "blue native \u00B7 sage text-layer (blank on scans) \u00B7 ochre OCR \u00B7 terracotta unset trap",
+      "blue native \u00B7 sage text layer (blank on scans) \u00B7 ochre OCR \u00B7 terracotta: no engine named",
     );
     cv.redraw = () => {
       syncChips();
