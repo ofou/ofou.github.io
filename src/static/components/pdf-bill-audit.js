@@ -3,7 +3,7 @@
    billed prompt-token delta (with image minus without). The tick is the
    smart_resize prediction + 2 vision markers. Audit of the eight live
    hosts of qwen/qwen4-35b-a3b, 2026-12-07: every host matched at every
-   size. (In August, on qwen3.8-27b, alibaba billed 2,510 at the ceiling.) */
+   size. */
 (function () {
   Fig.register("pdf-bill-audit", function (el) {
     const cv = Fig.canvas(el, 300);

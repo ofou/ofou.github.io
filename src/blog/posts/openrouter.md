@@ -1,6 +1,6 @@
 ---
 title: "So, you want to attach a PDF on OpenRouter?"
-subtitle: What happens to a PDF between your request and the model, measured in August on Qwen 3.8 and again in December on Qwen4
+subtitle: What happens to a PDF between your request and the model, measured on Qwen4 across eight hosts
 date: 2026-08-25
 categories:
   - LLMs
@@ -23,21 +23,20 @@ OpenRouter's [PDF docs](https://openrouter.ai/docs/guides/overview/multimodal/pd
 So I took three documents and sent them through every path I could find:
 
 - a [scanned poster](/static/images/udhr-1948.webp) of the Universal Declaration of Human Rights. One page, no text layer, only pixels.
-- my [résumé](/static/cv.pdf). Four pages, born digital, with a clean text layer.
+- my [résumé](/static/openrouter-test-resume.pdf). Four pages, born digital, with a clean text layer.
 - a [13-page services contract](/static/openrouter-test-contract.pdf) I generated for the test. Also born digital, but its last page is an e-signature page with a round stamp, a QR code and an audit table, the kind of page a text extractor flattens.
 
 Each request asked for a handful of fields as JSON, plus the number of pages the model saw, and I graded the answers against the documents. The page count turned out to be a useful check.
 
-I first ran all of this in August 2026 on Qwen 3.8-27B. On December 7 I ran it again on [Qwen4-35B-A3B](https://openrouter.ai/qwen/qwen4-35b-a3b), a mixture-of-experts model with about 3B active parameters and a 1M-token context that had come out four days earlier. The numbers below are from December unless I say otherwise, and quite a lot changed in between:
+I ran everything on December 7, 2026, on [Qwen4-35B-A3B](https://openrouter.ai/qwen/qwen4-35b-a3b), a mixture-of-experts model with about 3B active parameters and a 1M-token context that had come out four days earlier. The short version:
 
-- Two of the eight live hosts now accept a raw PDF, Venice and Alibaba. In August only Venice did.
-- Venice changed how it reads PDFs. In August it could read the scan. Now it reads only the text layer, so the scan comes back empty.
-- Leaving out the engine still runs Mistral's OCR, and on this much cheaper model the OCR fee is nearly the whole bill: 87 times what the free parser cost on the contract, up from 5.9 times in August.
-- In August, Alibaba shrank large images before the model saw them. Now all eight hosts bill images exactly as the model's config predicts.
-- Pinning a host while naming a parser used to flip between failing and working within a day. In December it worked every time.
-- The size limits moved. In August a PDF stopped at about 36 MB whatever the engine; in December a 75 MB PDF went through Mistral OCR.
+- Two of the eight live hosts accept a raw PDF, Venice and Alibaba, and nothing in the catalog says which.
+- The two read it differently. Venice takes only the text layer, so a scan comes back empty, while Alibaba looks at the pages.
+- Leaving out the engine runs Mistral's OCR, and on a model this cheap the OCR fee is nearly the whole bill: 87 times what the free parser cost on the contract.
+- The free parser drops every file after the 25th in a request, and the response is an ordinary 200.
+- Page images got every field and the page count right on all three documents, and every host billed them exactly as the model's config predicts.
 
-The whole December re-run, including a second pass to check the advice at the end, cost about 49 cents.
+The whole run, including a second pass to check the advice at the end, cost about 49 cents.
 
 <!-- more -->
 
@@ -76,7 +75,7 @@ Three settings decide what happens to that file, and the call above sets none of
 2. **Who reads the PDF first.** OpenRouter can run a parser before the request reaches any host: `"plugins": [{"id": "file-parser", "pdf": {"engine": "..."}}]`. The engine is `native` (pass the file through), `cloudflare-ai` (free text extraction) or `mistral-ocr` (paid OCR).
 3. **Whether you send a file at all.** You can render the pages to PNG yourself and send images instead.
 
-I also left out the `filename` field that OpenRouter's examples include. The name can end up in the model's context, and in August that let the model guess answers from the name alone.[^api]
+I also left out the `filename` field that OpenRouter's examples include. The name can end up in the model's context, and a model that can't read the file may answer from the name instead.[^api]
 
 [^api]: The Responses API works the same way: the parts are `input_text` and `input_file`, and OpenRouter-only fields still go in `extra_body`. Apart from one example, I used Chat Completions below, because as of December it's the API where you can reuse a parse (see the end of the post).
 
@@ -114,7 +113,7 @@ So I asked each host directly. I pinned it, set `engine: native`, turned off fal
 
 A ninth provider, Morph, was listed with 0% uptime for the previous day. It answered the PDF with a 400 about the request body, and I left it out of everything else.
 
-So two of the eight hosts take a PDF. In August, on Qwen 3.8, it was one of eight. The catalog still doesn't say which, and if you read "no file input" on the model page you'd never think to try. The two that do accept a PDF also read it in very different ways, which I'll come back to.
+So two of the eight hosts take a PDF. The catalog doesn't say which, and if you read "no file input" on the model page you'd never think to try. The two that do accept a PDF also read it in very different ways, which I'll come back to.
 
 <div data-fig="pdf-endpoints"></div>
 
@@ -168,7 +167,7 @@ The trouble is the price. On the 13-page contract, three runs each:
 | no `plugins` | mistral-ocr | $0.0263 |
 | `"engine": "cloudflare-ai"` | cloudflare-ai | $0.0003 |
 
-Leaving out one field cost 87 times as much. In August, on Qwen 3.8, the same comparison came out at 5.9 times. OCR didn't get more expensive; the model got cheaper. Most hosts charge $0.06 per million input tokens for Qwen4, against $0.35 to $0.48 for Qwen 3.8, so the model's share of each request shrank while OCR stayed at $0.002 a page. On the contract, OCR was $0.026 of a $0.0264 bill.
+Leaving out one field cost 87 times as much. OCR costs $0.002 a page whatever the model, and most hosts charge $0.06 per million input tokens for Qwen4, so on a model this cheap the OCR fee is nearly the whole bill. On the contract, OCR was $0.026 of a $0.0264 bill.
 
 On a born-digital file the free parser also gave the better answer. Both paths got all seven contract fields right, but reading the OCR text, the model miscounted the pages. The metadata said Mistral had parsed 13 pages of the contract and 4 of the résumé, and the model reported 10 and 1. With `cloudflare-ai` it said 13 and 4.
 
@@ -210,17 +209,13 @@ A few things in these tables deserve a closer look.
 
 **Venice and Alibaba both accept PDFs, but they do different things with them.** Venice extracts the text layer itself, at about 470 tokens a page, so it's cheap and fast on born-digital files and blind on scans. Alibaba looks at the pages, at about 2,750 tokens per Letter page, which is three times what the same page costs as a 100 dpi image. The contract's last page shows the difference. Venice described "a digital seal reading 'FIRMA ELECTRÓNICA AVANZADA · VERIFIED · SIGNED 28·10·2026'", which is text it found in the file. Alibaba described "a circular 'FIRMA ELECTRÓNICA AVANZADA' stamp". The stamp is round, and nothing in the text layer says so.
 
-**Venice used to read the scan.** In August, pinned native on Venice billed this scan at 90 tokens one day and at 5,272 the next, and read it correctly on the second day. I couldn't explain the swing then. In December it billed 83 tokens and returned empty fields, and I now think the 90-token day was the same thing: Venice reading only the text layer, which a scan doesn't have. Either way, a host can change how it ingests files with no change on your side, and nothing in the response tells you.
-
-**The free parser fails quietly on scans.** `cloudflare-ai` found no text in the poster, and the whole prompt came to 137 tokens. This time the model was honest about it: it returned empty fields and said the document "appears to be essentially empty". In August, when my requests still carried a filename, the model answered from the name instead: "The PDF content appears to be blank, but here is the JSON populated from known facts." Leave the filename out, and check for empty parses yourself.
+**The free parser fails quietly on scans.** `cloudflare-ai` found no text in the poster, and the whole prompt came to 137 tokens. The model was honest about it: it returned empty fields and said the document "appears to be essentially empty". The response itself was an ordinary 200, and the metadata didn't mention the parser, so check for empty parses yourself.
 
 **Prompt caching moves the meter too.** On hosts that cache, an identical second request costs less. Sending the 13 contract pages to Makora cost $0.00078 the first time and $0.00013 the second. If you compare costs across runs, compare first runs.
 
 ## Pinning a host and naming a parser
 
-Parsing is supposed to happen before routing. In August, combining the two was unreliable: one morning, pinning a host while naming either parser returned a 400, because the raw file went to the pinned host and the parser never ran. By that evening the identical requests worked.
-
-In December every combination I tried worked: `cloudflare-ai` pinned to Alibaba or to AkashML, and `mistral-ocr` pinned to Alibaba.
+Parsing happens before routing, so you can pin a host and still name a parser. Every combination I tried worked: `cloudflare-ai` pinned to Alibaba or to AkashML, and `mistral-ocr` pinned to Alibaba.
 
 ```python
 extra_body = {
@@ -273,7 +268,7 @@ Unpinned, you mostly don't see this, because the router tries the next host. For
 
 ## How a page becomes tokens
 
-Images are the path I'd pick, so it helps to be able to price them before sending anything. The rules are in the model's `preprocessor_config.json` on Hugging Face, and Qwen4 uses the same values as Qwen 3.8:
+Images are the path I'd pick, so it helps to be able to price them before sending anything. The rules are in the model's `preprocessor_config.json` on Hugging Face:
 
 ```json
 {
@@ -349,8 +344,6 @@ I ran it on all eight hosts with synthetic PNGs at seven sizes, from 425×550 up
 
 <div data-fig="pdf-bill-audit"></div>
 
-That wasn't the case in August. On Qwen 3.8, Alibaba billed 2,510 tokens for an image the other seven hosts billed at 16,242. Working backwards from the number, it was capping images at 2,621,440 px², about 165 dpi for a Letter page, and shrinking anything larger without saying so. The bill looked smaller and the model saw less than you sent. In December Alibaba billed the full 16,242 like everyone else.
-
 ## Size and count limits
 
 The docs don't list any of these. They mention that oversized requests fail with a 413 and stop there.[^files] So I made the payloads bigger until something broke.
@@ -367,7 +360,7 @@ The docs don't list any of these. They mention that oversized requests fail with
 | native, Alibaba | 32 MB failed with "A Timeout Occurred" after 135 seconds. |
 | page images | 49.6 MB in one request worked. 59.6 MB failed with "Downloaded image content cannot exceed 30MB". |
 
-Both of the walls I hit in August have moved. Then, a request body topped out around 50 MiB, which put the limit at about 36 MB of PDF for any engine. Now a 75 MB PDF, which is 100 MB once base64-encoded, goes through. Images used to stop at 30 MB in total; now 49.6 MB works, even though the error you get past the new limit still says 30MB. One limit went the other way: in August Venice read a 32 MB PDF natively, slowly (317 seconds), and now it refuses one.
+The OCR path took the biggest file, a 75 MB PDF, which is 100 MB once base64-encoded. Page images stopped between 49.6 and 59.6 MB in one request, although the error says the limit is 30MB. Neither native host read a 32 MB PDF.
 
 **Attachment count.** These were tiny one-page PDFs, each with a different secret word, and a question asking for all of the words.
 
@@ -379,7 +372,7 @@ Both of the walls I hit in August have moved. Then, a request body topped out ar
 | native, Venice | 5. The sixth file gets "At most, 5 file(s)". |
 | native, Alibaba | 20 of 20. I didn't try more. |
 
-The `cloudflare-ai` row is the one to remember. Files after the 25th disappear and nothing in the response says so. It did the same in August.
+The `cloudflare-ai` row is the one to remember. Files after the 25th disappear and nothing in the response says so.
 
 **Image count.** These were 64×64 test images, searching for the largest count each host accepted in one request.
 
@@ -410,7 +403,7 @@ Here is the contract as a race. Each lane moves at its measured latency, and whe
 | `cloudflare-ai` | 2.3 to 3.0 s | $0.0003 | 13 |
 | `mistral-ocr` | 4.4 to 6.1 s | $0.0263 | 10 |
 
-Everything was faster than in August, when OCR took 45 seconds and the free parser 38. All five paths got the seven fields right, so the differences are at the edges. OCR miscounted the pages and cost 87 times as much as the free parser. On the signature page, the two paths that read only text, Venice and the free parser, never mentioned the QR code, while OCR, images and Alibaba all did. Only Alibaba described the stamp as round.
+All five paths got the seven fields right, so the differences are at the edges. OCR miscounted the pages and cost 87 times as much as the free parser. On the signature page, the two paths that read only text, Venice and the free parser, never mentioned the QR code, while OCR, images and Alibaba all did. Only Alibaba described the stamp as round.
 
 ### Reusing a parse
 
@@ -449,6 +442,6 @@ The lab puts the measurements together. Pick a route, an engine and a kind of do
 4. **Send the metadata header and read it.** `attempts` shows which hosts refused you, and `pipeline` shows whether a parser ran and how many pages it charged for. The free parser never showed up there in my runs, so check `usage.prompt_tokens` and `usage.cost` too.
 5. **Reuse parses.** Send the annotations back with the next turn, on Chat Completions.
 
-One model name in front of many hosts is convenient while the hosts behave the same, and with files they don't. What you get depends on the model's catalog entry, the router's defaults, the parser, and each host's own serving setup, and no single page documents all four. Between August and December, which hosts take a PDF, how Venice reads one, how Alibaba bills images and three of the size limits all changed, and in a single afternoon Chutes both timed out on page images and answered them. If PDFs matter to your application, measure again before you trust any of these numbers, mine included.
+One model name in front of many hosts is convenient while the hosts behave the same, and with files they don't. What you get depends on the model's catalog entry, the router's defaults, the parser, and each host's own serving setup, and no single page documents all four. The same host can behave differently within hours: in a single afternoon, Chutes both timed out on page images and answered them. If PDFs matter to your application, run your own documents through it before you trust anyone's numbers, mine included.
 
-_Measured on December 7, 2026 against `qwen/qwen4-35b-a3b` (deployment `qwen4-35b-a3b-20261203`) through OpenRouter's Chat Completions API, with the metadata header on, temperature 0, reasoning off, and no `filename` on any file part. The August figures are from August 24 and 25 on `qwen/qwen3.8-27b`. Prices and host lists change every week._
+_Measured on December 7, 2026 against `qwen/qwen4-35b-a3b` (deployment `qwen4-35b-a3b-20261203`) through OpenRouter's Chat Completions API, with the metadata header on, temperature 0, reasoning off, and no `filename` on any file part. Prices and host lists change every week._

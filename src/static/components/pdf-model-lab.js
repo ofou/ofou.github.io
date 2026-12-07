@@ -291,7 +291,7 @@
               cost: (140 * p.inn) / 1e6 + outCost(p),
               why: [
                 "the free parser lifts the text layer; a scan has none, so the model gets about 140 tokens of nothing",
-                "in December the model said the file looked empty; in August, with a filename attached, it guessed from the name",
+                "the model returned empty fields and said the file looked empty; the response was an ordinary 200",
               ],
               gate: "parser behavior on scans (measured)",
             };
@@ -386,9 +386,8 @@
             cost: (83 * p.inn) / 1e6 + outCost(p),
             why: [
               "venice reads the text layer only: the scan came in as 83 tokens and every field came back empty",
-              "in August the same host read the same scan as an image (5,272 tokens)",
             ],
-            gate: "host ingestion (unpublished, changed since August)",
+            gate: "host ingestion (unpublished)",
           };
         if (p.read === "pages")
           return {
@@ -413,7 +412,7 @@
         };
       }
 
-      // no engine named: OpenRouter ran mistral-ocr in every December run,
+      // no engine named: OpenRouter ran mistral-ocr in every run,
       // pinned to venice or alibaba included
       if (s.scan)
         return {

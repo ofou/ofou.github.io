@@ -3,7 +3,7 @@
    (smart_resize) and the exact billed token count updates. Shows the
    16.7M px² budget ceiling (423 dpi for Letter). Math matched billing
    on all eight live hosts of qwen/qwen4-35b-a3b (predicted + 2),
-   2026-12-07. In August one host capped at 2.6M px²; in December none did. */
+   2026-12-07. No host capped the budget. */
 (function () {
   Fig.register("pdf-token-grid", function (el) {
     const cv = Fig.canvas(el, 360);
