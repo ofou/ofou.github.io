@@ -14,7 +14,7 @@ description: >-
   PDF support depends on the provider, not the model, and OpenRouter's
   catalog can't tell you which providers have it. With Qwen4-35B-A3B as the
   case study, two of its nine providers accepted a raw PDF and read it
-  differently, and on a 13-page contract the default parser cost 87 times
+  differently, and on a 13-page contract the default parser cost 59 times
   the free one.
 draft: false
 math: false
@@ -27,7 +27,7 @@ PDF support depends on the provider, not the model, and the catalog doesn't tell
 
 OpenRouter's [PDF docs](https://openrouter.ai/docs/guides/overview/multimodal/pdfs) say you can send a PDF to any model, and the request usually does come back with an answer. But what the model saw on the way depends on the provider and on the mode the request went through. I wanted to know the rest: who actually reads the file, what that costs, and where it breaks.
 
-[Qwen4-35B-A3B](https://openrouter.ai/qwen/qwen4-35b-a3b) is the case study here, not the subject. It's a mixture-of-experts model with about 3B active parameters and a 1M-token context, and it had come out four days before I ran these tests on December 7, 2026. Behind its one name sat eleven endpoints from nine providers, and I sent a PDF to every one of them.
+[Qwen4-35B-A3B](https://openrouter.ai/qwen/qwen4-35b-a3b) is the case study here, not the subject. It's a mixture-of-experts model with about 3B active parameters and a 1M-token context, and it had come out four days before I ran these tests on December 7, 2026. Behind its one name sat eleven endpoints from nine providers, and I sent a PDF to each of the nine.
 
 I took three documents and sent them through every path I could find:
 
@@ -39,8 +39,8 @@ Each request asked for a handful of fields as JSON, plus the number of pages the
 
 - Two of the nine providers accepted a raw PDF, Venice and Alibaba, and nothing in the catalog says which.
 - Those two read it differently. Venice takes only the text layer, so a scan comes back empty, while Alibaba looks at the pages.
-- OpenRouter picks a parser from the model's catalog entry, not from what the provider can do. Qwen4's entry doesn't list files, so leaving out the engine runs Mistral's OCR even on Venice and Alibaba, at 87 times what the free parser cost on the contract.
-- Each mode fails in its own way, and some fail quietly. The free parser drops every file after the 25th in a request, and the response is an ordinary 200.
+- OpenRouter picks a parser from the model's catalog entry, not from what the provider can do. Qwen4's entry doesn't list files, so leaving out the engine runs Mistral's OCR even on Venice and Alibaba, at 59 times what the free parser cost on the contract.
+- Each mode fails in its own way, and some fail quietly. The free parser reads only the last 25 files in a request and drops the rest, and the response is an ordinary 200.
 - Page images skip the PDF handling altogether. They got every field and the page count right on all three documents, and every provider that was up billed them exactly as the model's config predicts.
 
 The whole run, including a second pass to check the advice at the end, cost about 49 cents.
@@ -154,7 +154,7 @@ So I asked each provider directly. I pinned it, set `engine: native`, turned off
 | Featherless | no | `400 The request was rejected as invalid.` |
 | Morph | down | a 400 about the request body |
 
-Morph was listed with 0% uptime for the previous day, and it still was when I checked again later that day, so I can't tell whether its 400 had anything to do with the PDF. It's the only provider I couldn't test any further, so from here on, "every provider" means the other eight. The other two of the eleven endpoints belong to PrimeIntellect, which runs three at different prices: `fast`, `flex` and a standard fp8 one. All three refused the PDF, and everywhere else in this post, pinning `primeintellect` by name reached the standard one.
+Morph was listed with 0% uptime for the previous day, and it still was when I checked again later that day, so I can't tell whether its 400 had anything to do with the PDF. It's the only provider I couldn't test any further, so from here on, "every provider" means the other eight. The other two of the eleven endpoints belong to PrimeIntellect, which runs three at different prices: `fast`, `flex` and a standard fp8 one. Pinning `primeintellect` by name reached the standard one, here and everywhere else in this post. I never got a PDF through to `fast` or `flex`: my one try at each was stopped by a workspace setting I describe further down, before it reached PrimeIntellect. Both accepted an image.
 
 So two of the nine providers take a PDF, six refuse it, and one was down. The catalog doesn't say which two, and if you read "no file input" on the model page you'd never think to try. The two that do accept a PDF also read it in very different ways, which I'll come back to.
 
@@ -203,58 +203,68 @@ Here is the metadata from the opening example with the scan attached, trimmed to
 
 Venice was rate-limited, the router moved on to Io Net, and Mistral had read the page before either of them saw it. The answer was fine. The model even pointed out the OCR mistakes it was reading around, such as "NURSAL" where the poster says "WHEREAS".
 
-The trouble is the price. On the 13-page contract, three runs each:
+The trouble is the price. Here is the 13-page contract both ways on the same provider, Io Net, using the first request of each so neither got a cache discount:
 
-| Request | What ran | Average cost |
+| Request | What ran | Cost |
 | --- | --- | --: |
-| no `plugins` | mistral-ocr | $0.0263 |
-| `"engine": "cloudflare-ai"` | cloudflare-ai | $0.0003 |
+| no `plugins` | mistral-ocr | $0.0264 |
+| `"engine": "cloudflare-ai"` | cloudflare-ai | $0.00045 |
 
-Leaving out one field cost 87 times as much. OCR costs $0.002 a page whatever the model, and most providers charge $0.06 per million input tokens for Qwen4, so on a model this cheap the OCR fee is nearly the whole bill. On the contract, OCR was $0.026 of a $0.0264 bill.
+Leaving out one field cost 59 times as much. OCR costs $0.002 a page whatever the model, and most providers charge $0.06 per million input tokens for Qwen4, so on a model this cheap the OCR fee is nearly the whole bill. On the contract, OCR was $0.026 of a $0.0264 bill. On a cheaper provider the gap is wider: the free parser cost $0.0003 on Venice and on Chutes, and the OCR fee doesn't change.
 
 On a born-digital file the free parser also gave the better answer. Both paths got all seven contract fields right, but reading the OCR text, the model miscounted the pages. The metadata said Mistral had parsed 13 pages of the contract and 4 of the résumé, and the model reported 10 and 1. With `cloudflare-ai` it said 13 and 4.
 
 ## Same document, different bills
 
-Here is every path on every document. "Fields" counts the requested fields the model got right, "pages" is the page count it reported, and "tokens" is the prompt as billed, including an instruction of 60 to 110 tokens. Native rows were pinned to the provider named. Leaving out the engine ran `mistral-ocr` every time, with the same results, so it has no row of its own. Images were 100 dpi renders.
+The same file can come back right or empty, with the right page count or the wrong one, and the 13-page contract cost anywhere from $0.0003 to $0.0264 depending on the path. What decides it is what the model is shown. Venice's native path and `cloudflare-ai` give the model the text layer, `mistral-ocr` gives it OCR text, and Alibaba's native path and page images give it pictures of the pages. Each table below lists them in that order.
 
-**The scan** (1 page, no text layer)
+In each table, "Fields" is how many of the requested fields the model got right, checked by a script against the document. "Pages" is the page count the model reported, with ✗ where it was wrong. "Cost" is what OpenRouter billed for one request, with no cache discount. How each row was run is under the tables.
+
+**The scan** (1 page, no text layer). Only the paths that look at the pixels could read it: OCR, Alibaba and the page images. The two that read the text layer found nothing.
 
 | Path | Fields | Tokens | Cost |
 | --- | :-: | --: | --: |
 | native, Venice | 0/4 | 83 | $0.00002 |
-| native, Alibaba | 4/4 | 5,695 | $0.0004 |
 | `cloudflare-ai` | 0/4 | 137 | $0.00005 |
-| `mistral-ocr` | 4/4 | 2,491 | $0.0021 |
+| `mistral-ocr` | 4/4 | 2,491 | $0.0022 |
+| native, Alibaba | 4/4 | 5,695 | $0.0004 |
 | page images | 4/4 | 10,250 | $0.0006 |
 
-**The résumé** (4 pages, text layer)
+**The résumé** (4 pages, text layer). Every path found the four fields, but Venice and OCR both reported one page.
 
 | Path | Fields | Pages | Tokens | Cost |
 | --- | :-: | :-: | --: | --: |
 | native, Venice | 4/4 | 1 ✗ | 1,998 | $0.0001 |
-| native, Alibaba | 4/4 | 4 | 11,191 | $0.0007 |
 | `cloudflare-ai` | 4/4 | 4 | 2,419 | $0.0002 |
 | `mistral-ocr` | 4/4 | 1 ✗ | 1,984 | $0.0081 |
+| native, Alibaba | 4/4 | 4 | 11,191 | $0.0007 |
 | page images | 4/4 | 4 | 3,744 | $0.0002 |
 
-**The contract** (13 pages, text layer, signature page)
+**The contract** (13 pages, text layer, signature page). Every path found all seven fields, so the difference is the bill. OCR cost 59 times as much as the free parser and reported 10 pages, and Alibaba's native path cost almost three times as much as the page images.
 
 | Path | Fields | Pages | Tokens | Cost |
 | --- | :-: | :-: | --: | --: |
 | native, Venice | 7/7 | 13 | 6,064 | $0.0003 |
+| `cloudflare-ai` | 7/7 | 13 | 6,356 | $0.00045 |
+| `mistral-ocr` | 7/7 | 10 ✗ | 6,137 | $0.0264 |
 | native, Alibaba | 7/7 | 13 | 35,507 | $0.0022 |
-| `cloudflare-ai` | 7/7 | 13 | 6,356 | $0.0003 |
-| `mistral-ocr` | 7/7 | 10 ✗ | 6,137 | $0.0263 |
 | page images | 7/7 | 13 | 12,071 | $0.0008 |
 
-A few things in these tables deserve a closer look.
+Three more things are worth a closer look.
 
 **Venice and Alibaba both accept PDFs, but they do different things with them.** Venice extracts the text layer itself, at about 470 tokens a page, so it's cheap and fast on born-digital files and blind on scans. Alibaba looks at the pages, at about 2,750 tokens per Letter page, which is three times what the same page costs as a 100 dpi image. The contract's last page shows the difference. Venice described "a digital seal reading 'FIRMA ELECTRÓNICA AVANZADA · VERIFIED · SIGNED 28·10·2026'", which is text it found in the file. Alibaba described "a circular 'FIRMA ELECTRÓNICA AVANZADA' stamp". The stamp is round, and nothing in the text layer says so.
 
 **The free parser fails quietly on scans.** `cloudflare-ai` found no text in the poster, and the whole prompt came to 137 tokens. The model was honest about it: it returned empty fields and said the document "appears to be essentially empty". The response itself was an ordinary 200, and the metadata didn't mention the parser, so check for empty parses yourself.
 
-**Prompt caching moves the meter too.** On providers that cache, an identical second request costs less. Sending the 13 contract pages to Makora cost $0.00078 the first time and $0.00013 the second. If you compare costs across runs, compare first runs.
+**Prompt caching moves the meter too.** On providers that cache, an identical second request costs less. Sending the 13 contract pages to Makora cost $0.00078 the first time and $0.00013 the second. If you compare costs across runs, compare first runs, as the tables above do.
+
+How the rows were run, all on December 7:
+
+- **Native rows** were pinned to the provider named, one request each, so they're at that provider's price: $0.04 per million input tokens on Venice and $0.06 on Alibaba.
+- **Parser rows** weren't pinned. The router sent most of them to Io Net, after Venice answered with a 429 or a 400, and every cost in those rows is Io Net's, at $0.06. The parse happens before routing, so each parse came to the same token count on every provider that served it.
+- **Leaving out the engine** ran `mistral-ocr` every time. The metadata said so on each of those requests, and the fields, pages and tokens matched the `mistral-ocr` rows, so it has no row of its own.
+- **Page images** were 100 dpi renders. I pinned the scan and the contract to each of the eight providers, and every provider that answered got the same fields and tokens: seven on the scan and five on the contract, while the rest refused or timed out, as described further down. Their cost is at $0.06 per million, what most providers charge. The résumé went once, unpinned, and Io Net answered after Venice refused its four images.
+- **Tokens** are the prompt as billed, including 64 to 111 tokens for the instruction.
 
 ## Pinning a provider and naming a parser
 
@@ -297,13 +307,13 @@ for page in sorted(tmp.glob("p-*.png")):
                     "image_url": {"url": f"data:image/png;base64,{b64}"}})
 ```
 
-There's no parser and no engine, so nobody else's extraction sits between the page and the model. All eight providers accept images. Images and Alibaba's native path were the only two that got every field and the page count right on all three documents, and images were the cheaper of the two. On the contract's signature page they also picked up the QR code, which the text-only paths never mentioned. The 13-page contract cost $0.0008 as images, about two and a half times the free parser, while the OCR default cost 34 times as much.
+There's no parser and no engine, so nobody else's extraction sits between the page and the model. All eight providers accept images. Images and Alibaba's native path were the only two that got every field and the page count right on all three documents, and images were the cheaper of the two on the résumé and the contract. On the contract's signature page they also picked up the QR code, which the text-only paths never mentioned. The 13-page contract cost $0.0008 as images, less than twice what the free parser cost on Io Net, while the OCR default cost 34 times as much.
 
 Providers still differ here. Pinned, two of the eight refused the 13-page contract, and a third was unreliable:
 
 - Venice accepts at most 3 images per request. Send more than 10 and its gateway says the limit is 10; send 4 to 10 and the server behind it says "At most 3 image(s) may be provided in one prompt."
 - Io Net accepts at most 8 ("supports at most 8 multimodal inputs per request").
-- Chutes took every synthetic image in the billing check further down, but real page renders were another matter. Three pinned requests with real pages and a real question ended after about three minutes with "The operation was aborted". The error code inside was 504 and the HTTP status was 200, so check the body and not only the status. An hour later the same pinned contract went through in 139 seconds with every field right, while three unpinned requests in that hour got a 504 from Chutes before the router moved on. The other providers answered in 3 to 6 seconds.
+- Chutes took every synthetic image in the billing check further down, but real page renders were another matter. Three pinned requests with real pages and a real question ended after about three minutes with "The operation was aborted". The error code inside was 504 and the HTTP status was 200, so check the body and not only the status. About 50 minutes later the same pinned contract went through in 139 seconds with every field right, while three unpinned requests around the same time got a 504 from Chutes before the router moved on. The other providers answered in 3 to 11 seconds.
 
 Unpinned, you mostly don't see this, because the router tries the next provider. For the contract, the metadata showed Venice 400, then Io Net 400, then Makora 200, and the answer came back in 7 seconds. When Chutes was tried first and returned its 504, the same request took 35 seconds. Either way the request succeeds, until you pin a provider for some unrelated reason and your 13-page document stops going through.
 
@@ -367,7 +377,7 @@ Each image also bills two extra tokens for the markers around it, so a Letter pa
 | 300 dpi | 2550×3300 | 8,242 | 824,200 | about 125 |
 | 423 dpi | 3596×4653 | 16,242 | 1,624,200 | about 65 |
 
-Above 423 dpi a Letter page is over the budget and gets shrunk back, so you upload more pixels and pay for the same tokens. For A4 the ceiling is 416 dpi. The last column is only the model's limit. The router refuses more than 681 images per request on a provider with a 1M-token context, whatever their size, so the first row is really 681 (more on that below).
+Above 423 dpi a Letter page is over the budget and gets shrunk back, so you upload more pixels and pay for the same tokens. For A4 the ceiling is 415 dpi. The last column is only the model's limit. With small test images, the router refused more than 681 per request on providers with a 1M-token context, so the first row may really stop at 681 (more on that below).
 
 For body text, 100 dpi is plenty. At that resolution a page costs about twice its extracted text, 920 tokens against roughly 500, which on this model is a fraction of a cent for a whole contract.
 
@@ -409,13 +419,13 @@ The OCR path took the biggest file, a 75 MB PDF, which is 100 MB once base64-enc
 
 | Path | Result |
 | --- | --- |
-| `cloudflare-ai` | 25 files. With 26, 30 or 40 the model found exactly 25 words, the token count stayed flat, and the response was an ordinary 200. |
+| `cloudflare-ai` | 25 files. With 26, 30 or 40, the model found only the words from the last 25 files, so with 30 it saw files 6 to 30. The token count stayed flat, and the response was an ordinary 200. |
 | `mistral-ocr` | 40 of 40, for $0.08 |
 | no engine | 30 of 30, for $0.06, since that is Mistral OCR |
 | native, Venice | 5. The sixth file gets "At most, 5 file(s)". |
 | native, Alibaba | 20 of 20. I didn't try more. |
 
-The `cloudflare-ai` row is the one to remember. Files after the 25th disappear and nothing in the response says so.
+The `cloudflare-ai` row is the one to remember. Every file before the last 25 disappears, and nothing in the response says so.
 
 **Image count.** These were 64×64 test images, searching for the largest count each provider accepted in one request.
 
@@ -430,7 +440,7 @@ The `cloudflare-ai` row is the one to remember. Files after the 25th disappear a
 | Io Net | 8 | "supports at most 8 multimodal inputs per request" |
 | Venice | 3 | "At most 3 image(s) may be provided in one prompt" |
 
-The 681 comes from the router, not from the providers, and unpinned requests stopped at the same number. Before sending a request, OpenRouter estimates its size by counting 1,536 tokens per image, whatever the image's real size. At 682 images that estimate passes the 1,048,576-token context ("1047552 of image input"), and the request is refused, although 682 of these images would really cost about 45,000 tokens. For real pages at 100 dpi, which cost 920 tokens each, the estimate is only 1.7 times too high, but it's why a long document can be refused for its context length when it would have fit.
+The 681 comes from the router, not from the providers. The refusals at 682 came back with no provider attached, and unpinned requests stopped at the same number. Before sending a request, OpenRouter estimates its size, and it counted 1,536 tokens for each of these images, which really cost 66 each. At 682 images that came to 1,047,552 tokens of images, plus 1,535 it counted as text, though the prompt was "ok", and 4 for the output. The total, 1,049,091, is just over the 1,048,576-token context, so the request was refused, although at 66 tokens an image it would have billed 45,036. I only tried this with tiny images, so I don't know whether a full page also counts as 1,536. If it does, a document of more than 681 pages at 100 dpi would be refused, even though at 920 tokens a page it would fit.
 
 ## The contract, five ways
 
@@ -442,11 +452,11 @@ Here is the contract as a race. Each lane moves at its measured latency, and whe
 | --- | --: | --: | :-: |
 | native, Venice | 3.2 s | $0.0003 | 13 |
 | native, Alibaba | 16.1 s | $0.0022 | 13 |
-| page images | 2.9 to 10.7 s | $0.0008 | 13 |
-| `cloudflare-ai` | 2.3 to 3.0 s | $0.0003 | 13 |
-| `mistral-ocr` | 4.4 to 6.1 s | $0.0263 | 10 |
+| page images | 3.1 to 10.7 s | $0.0008 | 13 |
+| `cloudflare-ai` | 2.3 to 3.0 s | $0.00045 | 13 |
+| `mistral-ocr` | 5.5 to 6.1 s | $0.0264 | 10 |
 
-All five paths got the seven fields right, so the differences are at the edges. OCR miscounted the pages and cost 87 times as much as the free parser. On the signature page, the two paths that read only text, Venice and the free parser, never mentioned the QR code, while OCR, images and Alibaba all did. Only Alibaba described the stamp as round.
+Latency leaves out cached repeats, which also come back faster, and requests that reached Chutes, whose delays are covered earlier. Costs are the same as in the contract table. All five paths got the seven fields right, so the differences are at the edges. OCR miscounted the pages and cost 59 times as much as the free parser. On the signature page, the two paths that read only text, Venice and the free parser, never mentioned the QR code, while OCR, images and Alibaba all did. Only Alibaba described the stamp as round.
 
 ### Reusing a parse
 
@@ -469,7 +479,7 @@ followup = client.chat.completions.create(
     ])
 ```
 
-The first request on the contract cost $0.026, almost all of it OCR. The follow-up, with the whole contract still attached, cost $0.00013 on Io Net and, in a second run, $0.00044 on Alibaba. The metadata showed no parse either time. On the Responses API the annotations list came back empty, so there was nothing to reuse.
+The first request on the contract cost $0.026, almost all of it OCR. The follow-up, with the whole contract still attached, cost $0.00044 on Alibaba. An earlier run on Io Net cost $0.00013, but that one also got a cache discount. The metadata showed no parse either time. On the Responses API the annotations list came back empty, so there was nothing to reuse.
 
 ## Try it yourself
 
@@ -481,7 +491,7 @@ The lab puts the measurements together. Pick a route, an engine and a kind of do
 
 1. **Always name the engine.** Use `cloudflare-ai` for born-digital PDFs, keeping each file under 5 MiB and each request to 25 files or fewer. Use `mistral-ocr` only for scans. Leaving the engine out runs OCR on every page, at $0.002 a page.
 2. **For anything that matters, send page images at 100 dpi.** Every provider accepts them, they read both the scan and the signature page, and the 13-page contract cost $0.0008. If you pin a provider, check its image limit first (Venice 3, Io Net 8, Alibaba 250), and avoid Chutes, which failed six of my seven requests with real pages. Unpinned, the router finds a provider that takes them, though the retries can add half a minute.
-3. **If you want native PDF input, pin the provider.** Venice reads only the text layer, and Alibaba reads the pages, at about three times the tokens of images. Unpinned, all five of my native requests were refused by Chutes and then answered by Venice, so the scan came back empty. If you want Alibaba's reading, pin it with `"only": ["alibaba"]`.
+3. **If you want native PDF input, pin the provider.** Venice reads only the text layer, and Alibaba reads the pages, at about three times the tokens of 100 dpi images on a Letter page. Unpinned, all five of my native requests were refused by Chutes and then answered by Venice, so the scan came back empty. If you want Alibaba's reading, pin it with `"only": ["alibaba"]`.
 4. **Send the metadata header and read it.** `attempts` shows which providers refused you, and `pipeline` shows whether a parser ran and how many pages it charged for. The free parser never showed up there in my runs, so check `usage.prompt_tokens` and `usage.cost` too.
 5. **Reuse parses.** Send the annotations back with the next turn, on Chat Completions.
 

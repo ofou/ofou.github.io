@@ -12,7 +12,7 @@
     // [tag, quant, ctx, maxOut, $in/M, $out/M, $cacheRead/M, $cacheWrite/M, up1d, nativePdf]
     const ROWS = [
       ["primeintellect/flex", "fp8", 1048576, 65536, 0.03, 0.18, 0.0015, null, 100, false],
-      ["chutes/fp4", "fp4", 1048576, 65536, 0.039, 0.29, 0.0029, null, 97.6, false],
+      ["chutes/fp4", "fp4", 1048576, 65536, 0.039, 0.29, 0.002925, null, 97.6, false],
       ["venice/fp8", "fp8", 500000, 65536, 0.04, 0.3, null, null, 100, true],
       ["io-net/fp8", "fp8", 262144, 65536, 0.06, 0.36, 0.003, null, 100, false],
       ["makora/fp4", "fp4", 1048576, 262144, 0.06, 0.36, 0.003, null, 100, false],
@@ -239,7 +239,7 @@
 
     Fig.caption(
       el,
-      "best at top \u00B7 \u25C6 = took a raw PDF when pinned (Dec 7) \u00B7 \u2014 = no cache price \u00B7 morph was down",
+      "best at top \u00B7 \u25C6 = took a raw PDF when pinned (Dec 7; flex and fast untested) \u00B7 \u2014 = no cache price \u00B7 morph was down",
     );
 
     Fig.animate(cv, draw);

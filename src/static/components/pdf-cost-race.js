@@ -2,7 +2,9 @@
    Lane speed is true to measured latency; when a lane finishes, a cost bar
    grows under it, scaled to the most expensive lane (mistral-ocr).
    Data: 13-page born-digital contract on qwen/qwen4-35b-a3b, 2026-12-07.
-   Latencies are medians where a path ran more than once. */
+   Latencies are medians of the runs without a cache hit, Chutes left out.
+   Costs are first requests with no cache discount; the parser lanes are
+   both on io-net, so the OCR lane is 59x the cloudflare-ai lane. */
 (function () {
   Fig.register("pdf-cost-race", function (el) {
     const cv = Fig.canvas(el, 360);
@@ -13,12 +15,12 @@
     const LANES = [
       ["native @ venice", 3.2, 0.00031, "13/13 pages \u00B7 reads the text layer", true],
       ["native @ alibaba", 16.1, 0.0022, "13/13 pages \u00B7 saw the round stamp", true],
-      ["page images, 100 dpi (5 providers)", 4.2, 0.00078, "13/13 pages \u00B7 all fields", true],
-      ["cloudflare-ai", 2.7, 0.0003, "13/13 pages \u00B7 all fields", true],
-      ["mistral-ocr (or no engine)", 5.0, 0.0263, "said 10 pages \u00B7 87\u00D7 the free parser", false],
+      ["page images, 100 dpi (5 providers)", 4.7, 0.00078, "13/13 pages \u00B7 all fields", true],
+      ["cloudflare-ai", 2.7, 0.00045, "13/13 pages \u00B7 all fields", true],
+      ["mistral-ocr (or no engine)", 5.8, 0.0264, "said 10 pages \u00B7 59\u00D7 the free parser", false],
     ];
     const T_MAX = 16.1,
-      COST_MAX = 0.0263;
+      COST_MAX = 0.0264;
     const T_SCALE = 6.5; // real seconds compressed: race lasts ~7s
     const HOLD = 4; // race-seconds between cycles (~1.6s real)
     const HOLD_LAST = 8; // ~3s real at this T_MAX: time to read the OCR bar
@@ -206,7 +208,8 @@
           ctx.fillRect(x0, yCost - 3, cw, 6);
           ctx.restore();
           if (grow >= 1) {
-            const money = "$" + cost.toFixed(4);
+            // two significant digits below a tenth of a cent ($0.00045, not $0.0004)
+            const money = "$" + cost.toFixed(cost < 0.001 ? 5 : 4);
             ctx.fillStyle = P.mute;
             const mx = x0 + costW + 6;
             if (ctx.measureText(money).width + mx < x1)

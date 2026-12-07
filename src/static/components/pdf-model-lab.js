@@ -120,8 +120,15 @@
 
     // measured router constants (2026-12-07)
     const CF_MB = 5.24; // cloudflare-ai: 5,240,002 bytes ok, 5,245,002 refused (5 MiB)
-    const PREFLIGHT = 1536; // tokens the router reserves per image before sending
-    const TOK_PAGE = { text: 500, venice: 470, alibaba: 2750 }; // measured averages
+    const PREFLIGHT = 1536; // tokens the router counted per 64x64 test image before sending
+    const PROMPT_TOK = 111; // the contract's instruction as billed (scan 69, résumé 64)
+    // Bills scale the contract's first requests (13 pages, no cache discount):
+    // prompt tokens on each file path, the answer's length on each path, and
+    // the 99% of list price that OpenRouter billed on every request. At 13
+    // pages they reproduce the post's contract table.
+    const CONTRACT = { pages: 13, cf: 6356, ocr: 6137, venice: 6064, alibaba: 35507 };
+    const OUT_TOK = { images: 190, cf: 205, ocr: 202, venice: 229, alibaba: 232 };
+    const BILLED = 0.99;
 
     const LEAF = {
       G1: { r: 1, cls: "good", name: "best fidelity" },
@@ -129,7 +136,7 @@
       G3: { r: 3, cls: "good", name: "text only" },
       Y1: { r: 4, cls: "pricey", name: "pays for OCR" },
       S1: { r: 5, cls: "silent", name: "read nothing" },
-      S2: { r: 6, cls: "silent", name: "dropped past 25" },
+      S2: { r: 6, cls: "silent", name: "last 25 only" },
       S3: { r: 7, cls: "silent", name: "resized" },
       S4: { r: 8, cls: "silent", name: "OCR by default" },
       U1: { r: 9, cls: "undef", name: "timed out" },
@@ -197,25 +204,29 @@
       return [wb, hb];
     }
     const fmt = (n) => Math.round(n).toLocaleString("en-US");
-    const money = (n) => "$" + n.toFixed(4);
+    // two significant digits below a tenth of a cent ($0.00045, not $0.0004)
+    const usd = (n) => n.toFixed(n < 0.001 ? 5 : 4);
+    const money = (n) => "$" + usd(n);
     const fmtCtx = (n) => (n >= 1e6 ? "1M" : Math.round(n / 1000) + "K");
     const imgTok = (s) => {
       const [wb, hb] = smartResize(8.5 * s.dpi, 11 * s.dpi, MAX_PX);
       return { wb, hb, tpp: (wb / FACTOR) * (hb / FACTOR) + 2 };
     };
-    const outCost = (u) => (250 * u.out) / 1e6;
-    const textCost = (u, pages) => (TOK_PAGE.text * pages * u.inn) / 1e6 + outCost(u);
-    const ocrCost = (u, pages) => textCost(u, pages) + 0.002 * pages;
+    const bill = (u, tok, out) => (BILLED * (tok * u.inn + out * u.out)) / 1e6;
+    const fileTok = (k, pages) =>
+      ((CONTRACT[k] - PROMPT_TOK) / CONTRACT.pages) * pages + PROMPT_TOK;
+    const fileCost = (u, k, pages) => bill(u, fileTok(k, pages), OUT_TOK[k]);
+    const ocrCost = (u, pages) => fileCost(u, "ocr", pages) + 0.002 * pages;
 
     function resolveProv(p, s) {
       if (s.route === "images") {
         const { tpp } = imgTok(s);
-        const total = s.pages * tpp + 70;
+        const total = s.pages * tpp + PROMPT_TOK;
         const pre = ["START", "ROUTE", "AR", "BUD"];
         if (s.pages > p.maxImg) {
           const why = [
             IMG_CAP_WHY[p.id] ||
-              `the router reserves ${fmt(PREFLIGHT)} tokens per image before sending: ${fmt(s.pages)} images × ${fmt(PREFLIGHT)} > ${fmtCtx(p.ctx)} context`,
+              `the router counted ${fmt(PREFLIGHT)} tokens per small test image before sending, plus some text, and refused 682 of them for passing the ${fmtCtx(p.ctx)} context`,
             "unpinned, the router tries the next provider; pinned, the request ends here",
           ];
           return {
@@ -245,11 +256,12 @@
             ],
             gate: "provider behavior (unpublished)",
           };
-        const cost = (total * p.inn) / 1e6 + outCost(p);
+        const cost = bill(p, total, OUT_TOK.images);
         if (s.dpi > 423)
           return {
             leaf: "S3",
             path: [...pre, "PIX", "S3"],
+            tok: total,
             cost,
             why: [
               `${Math.round(8.5 * s.dpi)}×${Math.round(11 * s.dpi)} px is over the model's 16.7M px² budget: every provider resizes it to the 423 dpi grid`,
@@ -260,9 +272,10 @@
         return {
           leaf: "G1",
           path: [...pre, "PIX", "G1"],
+          tok: total,
           cost,
           why: [
-            `${s.pages} pages × ${fmt(tpp)} tokens + about 70 of prompt ≈ ${fmt(total)} tokens, ${((total / p.ctx) * 100).toFixed(1)}% of ${fmtCtx(p.ctx)}`,
+            `${s.pages} pages × ${fmt(tpp)} tokens + ${PROMPT_TOK} of prompt ≈ ${fmt(total)} tokens, ${((total / p.ctx) * 100).toFixed(1)}% of ${fmtCtx(p.ctx)}`,
             "billed exactly as the preprocessing config predicts (+2 markers per image) on all eight providers",
           ],
           gate: "none, only published facts",
@@ -288,9 +301,10 @@
             return {
               leaf: "S1",
               path: [...pre, "DOC", "S1"],
-              cost: (140 * p.inn) / 1e6 + outCost(p),
+              tok: 137,
+              cost: bill(p, 137, 113), // as measured: a 113-token answer
               why: [
-                "the free parser lifts the text layer; a scan has none, so the model gets about 140 tokens of nothing",
+                "the free parser lifts the text layer; a scan has none, so the whole prompt came to 137 tokens",
                 "the model returned empty fields and said the file looked empty; the response was an ordinary 200",
               ],
               gate: "parser behavior on scans (measured)",
@@ -298,6 +312,7 @@
           return {
             leaf: "Y1",
             path: [...pre, "DOC", "Y1"],
+            tok: fileTok("ocr", s.pages),
             cost: ocrCost(p, s.pages),
             why: ["OCR is the engine built for scans: correct, at $2 per 1,000 pages"],
             gate: "price list (published)",
@@ -308,9 +323,10 @@
           return {
             leaf: "S2",
             path: [...pre2, "S2"],
-            cost: textCost(p, 25),
+            tok: fileTok("cf", 25),
+            cost: fileCost(p, "cf", 25),
             why: [
-              "files 26 and up are dropped: HTTP 200, flat token count, the answer covers the first 25",
+              "only the last 25 files reach the model (with 30, files 6 to 30): HTTP 200, flat token count",
               "mistral-ocr read all 40 of 40 in the same test",
             ],
             gate: "parser attachment cap (unpublished)",
@@ -319,6 +335,7 @@
           return {
             leaf: "Y1",
             path: [...pre2, "Y1"],
+            tok: fileTok("ocr", s.pages),
             cost: ocrCost(p, s.pages),
             why: [
               "correct fields, but the page count came back wrong (10 of 13 on the contract)",
@@ -329,7 +346,8 @@
         return {
           leaf: "G3",
           path: [...pre2, "G3"],
-          cost: textCost(p, s.pages),
+          tok: fileTok("cf", s.pages),
+          cost: fileCost(p, "cf", s.pages),
           why: [
             "every field and the page count right on the résumé and the contract",
             "text only: whatever the pages show visually does not arrive",
@@ -383,7 +401,8 @@
           return {
             leaf: "S1",
             path: [...pre, "NSZ", "NFC", "S1"],
-            cost: (83 * p.inn) / 1e6 + outCost(p),
+            tok: 83,
+            cost: bill(p, 83, 41), // as measured: a 41-token answer
             why: [
               "venice reads the text layer only: the scan came in as 83 tokens and every field came back empty",
             ],
@@ -393,7 +412,8 @@
           return {
             leaf: "G1",
             path: [...pre, "NSZ", "NFC", "G1"],
-            cost: (TOK_PAGE.alibaba * s.pages * p.inn) / 1e6 + outCost(p),
+            tok: fileTok("alibaba", s.pages),
+            cost: fileCost(p, "alibaba", s.pages),
             why: [
               "alibaba looks at the pages: about 2,750 tokens per Letter page, three times the 100 dpi image route",
               "it read the scan and described the contract's round stamp, which no text layer says",
@@ -403,7 +423,8 @@
         return {
           leaf: "G2",
           path: [...pre, "NSZ", "NFC", "G2"],
-          cost: (TOK_PAGE.venice * s.pages * p.inn) / 1e6 + outCost(p),
+          tok: fileTok("venice", s.pages),
+          cost: fileCost(p, "venice", s.pages),
           why: [
             "venice extracts the text layer itself: about 470 tokens per page, no parser fee",
             "it got every field on the contract, but called the 4-page résumé 1 page",
@@ -418,6 +439,7 @@
         return {
           leaf: "Y1",
           path: [...p0, "DEF", "Y1"],
+          tok: fileTok("ocr", s.pages),
           cost: ocrCost(p, s.pages),
           why: [
             "no engine means mistral-ocr for this model, on every provider, file-capable ones included",
@@ -428,10 +450,11 @@
       return {
         leaf: "S4",
         path: [...p0, "DEF", "S4"],
+        tok: fileTok("ocr", s.pages),
         cost: ocrCost(p, s.pages),
         why: [
           "no engine means mistral-ocr for this model, on every provider, file-capable ones included",
-          `≈ ${money(ocrCost(p, s.pages))} here vs ≈ ${money(textCost(p, s.pages))} with cloudflare-ai named; 87× on the measured contract`,
+          `≈ ${money(ocrCost(p, s.pages))} here vs ≈ ${money(fileCost(p, "cf", s.pages))} with cloudflare-ai named; 59× measured on the contract, both on io-net`,
         ],
         gate: "router default (documented, easy to miss)",
       };
@@ -1158,7 +1181,7 @@
           ctx_.textAlign = "right";
           ctx_.font = MONO10;
           ctx_.fillText(
-            rr.cost == null ? "\u2014" : rr.cost.toFixed(4),
+            rr.cost == null ? "\u2014" : usd(rr.cost),
             costX,
             y + L.rh / 2,
           );
@@ -1221,15 +1244,16 @@
       badge.style.cssText = `display:inline-block;padding:.18rem .55rem;border:1.5px solid ${c};border-radius:3px;font:700 11px ui-monospace,monospace;color:${c};background:${withA(c, 0.12)};margin-bottom:.3rem`;
       ro.appendChild(badge);
       const bits = [];
-      if (res.leaf === "G1" || res.leaf === "S3") {
+      if (S.route === "images" && res.cost != null) {
         const { tpp } = imgTok(S);
-        const total = S.pages * tpp + 70;
         bits.push(
-          `bill: ${fmt(total)} tokens (${fmt(tpp)} per page) ≈ ${money(res.cost)}, ${((total / u.ctx) * 100).toFixed(1)}% of a ${fmtCtx(u.ctx)} window`,
+          `bill: ${fmt(res.tok)} tokens (${fmt(tpp)} per page) ≈ ${money(res.cost)}, ${((res.tok / u.ctx) * 100).toFixed(1)}% of a ${fmtCtx(u.ctx)} window`,
         );
       } else if (res.cost != null) {
+        // the file paths: page images' formula doesn't apply, even where
+        // the provider looks at the pages (alibaba)
         bits.push(
-          `bill: ≈ ${money(res.cost)} (scaled from the measured runs)`,
+          `bill: ${fmt(res.tok)} tokens ≈ ${money(res.cost)} (scaled from the measured runs)`,
         );
       } else {
         bits.push("bill: none, the request fails before anything is billed");

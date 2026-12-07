@@ -39,7 +39,11 @@
       {
         id: "native400",
         chip: "native \u00B7 400",
-        title: "engine: native \u00B7 pinned io-net (or any other provider)",
+        title: [
+          "engine: native \u00B7 pinned io-net (or any other provider)",
+          "engine: native \u00B7 pinned io-net (or another)",
+          "engine: native \u00B7 pinned io-net or others",
+        ],
       },
       {
         id: "cf",
@@ -108,6 +112,13 @@
       while (s.length > 1 && ctx.measureText(s + "\u2026").width > maxW)
         s = s.slice(0, -1);
       return s + "\u2026";
+    }
+    // Titles and notes may list shorter wordings after the full one. Draw
+    // the first that fits whole, so a narrow screen gets the short wording
+    // rather than a word cut in half.
+    function fitFirst(variants, maxW) {
+      const v = variants.find((s) => ctx.measureText(s).width <= maxW);
+      return v ?? fitText(variants[variants.length - 1], maxW);
     }
     function box(b, label, hot) {
       const P = Fig.palette();
@@ -189,7 +200,11 @@
             ],
             ok: true,
             target: VENICE,
-            note: "venice reads the text layer \u00B7 2.0K tokens for 4 pages",
+            note: [
+              "venice reads the text layer \u00B7 2.0K tokens for 4 pages",
+              "venice: text layer only \u00B7 2.0K tokens, 4 pages",
+              "venice: text layer \u00B7 2.0K tokens, 4 pages",
+            ],
           };
         case 1:
           return {
@@ -199,7 +214,11 @@
             ],
             ok: true,
             target: ALIBABA,
-            note: "alibaba looks at the pages \u00B7 11.2K tokens for 4 pages",
+            note: [
+              "alibaba looks at the pages \u00B7 11.2K tokens for 4 pages",
+              "alibaba: looks at pages \u00B7 11.2K tokens, 4 pages",
+              "alibaba: the pages \u00B7 11.2K tokens, 4 pages",
+            ],
           };
         case 2:
           return {
@@ -220,7 +239,10 @@
             ],
             ok: true,
             target: -2,
-            note: "free text extraction \u00B7 any provider \u00B7 empty on scans",
+            note: [
+              "free text extraction \u00B7 any provider \u00B7 empty on scans",
+              "free text extraction \u00B7 empty on scans",
+            ],
             parse: true,
             fanout: true,
           };
@@ -233,7 +255,10 @@
             ],
             ok: true,
             target: -2,
-            note: "OCR \u00B7 $2 per 1,000 pages \u00B7 87\u00D7 the free parser here",
+            note: [
+              "OCR \u00B7 $2 per 1,000 pages \u00B7 59\u00D7 the free parser on the contract",
+              "OCR \u00B7 59\u00D7 the free parser on the contract",
+            ],
             parse: true,
             paid: true,
             fanout: true,
@@ -247,7 +272,10 @@
             ],
             ok: true,
             target: -2,
-            note: "no engine named: paid mistral-ocr runs anyway",
+            note: [
+              "no engine named: paid mistral-ocr runs anyway",
+              "no engine: paid mistral-ocr runs anyway",
+            ],
             parse: true,
             paid: true,
             fanout: true,
@@ -260,7 +288,11 @@
             ],
             ok: true,
             target: -2,
-            note: "920 tokens per page \u00B7 every provider \u00B7 venice \u22643, io-net \u22648 images",
+            note: [
+              "920 tokens per page \u00B7 every provider \u00B7 venice \u22643, io-net \u22648 images",
+              "920 tokens per page \u00B7 venice \u22643, io-net \u22648 images",
+              "920 tokens per page \u00B7 venice \u22643, io-net \u22648",
+            ],
             images: true,
             fanout: true,
           };
@@ -406,16 +438,17 @@
       ctx.font = MONO10;
       ctx.textAlign = "left";
       ctx.fillStyle = P.ink;
-      ctx.fillText(fitText("\u25B8 " + s.title, g.w - 28), 14, 14);
+      ctx.fillText(fitFirst([].concat(s.title).map((t) => "\u25B8 " + t), g.w - 28), 14, 14);
       if (done) {
         ctx.globalAlpha = Math.min(1, pd * 5) * (0.72 + 0.28 * pulse);
         ctx.fillStyle = p.ok ? P.accent : P.mute;
-        ctx.fillText(fitText(p.note, g.w - 28), 14, g.h - 12);
+        const note = fitFirst([].concat(p.note), g.w - 28);
+        ctx.fillText(note, 14, g.h - 12);
         if (pulse > 0) {
           // brief underline swell under the note
           ctx.strokeStyle = p.ok ? P.accent : P.mute;
           ctx.lineWidth = 1;
-          const nw = Math.min(ctx.measureText(p.note).width, g.w - 28) * pulse;
+          const nw = Math.min(ctx.measureText(note).width, g.w - 28) * pulse;
           ctx.beginPath();
           ctx.moveTo(14, g.h - 5);
           ctx.lineTo(14 + nw, g.h - 5);
