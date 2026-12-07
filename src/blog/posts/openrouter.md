@@ -11,11 +11,12 @@ categories:
   - Evals
   - PDF
 description: >-
-  PDF support depends on the provider, not the model, and OpenRouter's
-  catalog can't tell you which providers have it. With Qwen4-35B-A3B as the
-  case study, two of its nine providers accepted a raw PDF and read it
-  differently, and on a 13-page contract the default parser cost 59 times
-  the free one.
+  On OpenRouter, an open-weight model sees a PDF only after something
+  converts it: OpenRouter's parser by default, or the provider if you ask,
+  and the catalog can't tell you which providers take PDFs. With
+  Qwen4-35B-A3B as the case study, two of its nine providers accepted a raw
+  PDF and read it differently, and on a 13-page contract the default parser
+  cost 59 times the free one.
 draft: false
 math: false
 figure: router
@@ -23,25 +24,25 @@ figure: router
 
 # Open-weight models don't read PDFs. Their providers do, differently
 
-PDF support depends on the provider, not the model, and the catalog doesn't tell you which providers have it. Anthropic and Google document PDF input as part of their own APIs. Open-weight models, including Chinese ones like Qwen4, are sold by many providers, and each one handles a PDF its own way, or not at all.
+What a model sees of a PDF depends on who converts the file. With an open-weight model on OpenRouter, that's OpenRouter's parser by default, or the provider serving the request if you ask for it, and the catalog can't tell you which providers take a PDF at all. Anthropic and Google document PDF input as part of their own APIs. Open-weight models, including Chinese ones like Qwen4, are sold by many providers, and each one handles a PDF its own way, or not at all.
 
 OpenRouter's [PDF docs](https://openrouter.ai/docs/guides/overview/multimodal/pdfs) say you can send a PDF to any model, and the request usually does come back with an answer. But what the model saw on the way depends on the provider and on the mode the request went through. I wanted to know the rest: who actually reads the file, what that costs, and where it breaks.
 
-[Qwen4-35B-A3B](https://openrouter.ai/qwen/qwen4-35b-a3b) is the case study here, not the subject. It's a mixture-of-experts model with about 3B active parameters and a 1M-token context, and it had come out four days before I ran these tests on December 7, 2026. Behind its one name sat eleven endpoints from nine providers, and I sent a PDF to each of the nine.
+[Qwen4-35B-A3B](https://openrouter.ai/qwen/qwen4-35b-a3b) is the case study here, not the subject. It's a mixture-of-experts model with about 3B active parameters and a 1M-token context, and it had come out on December 4, three days before I ran these tests on December 7, 2026. Behind its one name sat eleven endpoints from nine providers, and I sent a PDF to each of the nine.
 
 I took three documents and sent them through every path I could find:
 
-- a [scanned poster](/static/images/udhr-1948.webp) of the Universal Declaration of Human Rights. One page, no text layer, only pixels.
+- a [scanned poster](/static/images/udhr-1948.webp) of the Universal Declaration of Human Rights. One page, no text layer, only pixels. The link goes to a smaller image of it, not to the PDF I sent.
 - my [résumé](/static/openrouter-test-resume.pdf). Four pages, born digital, with a clean text layer.
 - a [13-page services contract](/static/openrouter-test-contract.pdf) I generated for the test. Also born digital, but its last page is an e-signature page with a round stamp, a QR code and an audit table, the kind of page a text extractor flattens.
 
 Each request asked for a handful of fields as JSON, plus the number of pages the model saw, and I graded the answers against the documents. The page count turned out to be a useful check. The short version:
 
-- Two of the nine providers accepted a raw PDF, Venice and Alibaba, and nothing in the catalog says which.
+- OpenRouter decides first, before any provider sees the file. Unless you name an engine, it picks one from the model's catalog entry, not from what the provider can do. Qwen4's entry doesn't list files, so leaving out the engine runs Mistral's OCR even when the request is pinned to a provider that reads PDFs, at 59 times what the free parser cost on the contract.
+- The provider gets the file only if you name the `native` engine, and two of the nine accepted it, Venice and Alibaba. Nothing in the catalog says which, though both say so in their own docs.
 - Those two read it differently. Venice takes only the text layer, so a scan comes back empty, while Alibaba looks at the pages.
-- OpenRouter picks a parser from the model's catalog entry, not from what the provider can do. Qwen4's entry doesn't list files, so leaving out the engine runs Mistral's OCR even on Venice and Alibaba, at 59 times what the free parser cost on the contract.
 - Each mode fails in its own way, and some fail quietly. The free parser reads only the last 25 files in a request and drops the rest, and the response is an ordinary 200.
-- Page images skip the PDF handling altogether. They got every field and the page count right on all three documents, and every provider that was up billed them exactly as the model's config predicts.
+- Page images skip the PDF handling altogether. They got every field right on all three documents, and the page count right on the résumé and the contract. Every provider that was up billed them by the same formula, one you can work out before you send anything.
 
 The whole run, including a second pass to check the advice at the end, cost about 49 cents.
 
@@ -61,51 +62,72 @@ client = OpenAI(base_url="https://openrouter.ai/api/v1",
 with open("poster.pdf", "rb") as f:
     pdf_b64 = base64.b64encode(f.read()).decode()
 
-resp = client.chat.completions.create(
+resp = client.responses.create(
     model="qwen/qwen4-35b-a3b",
-    messages=[{
+    input=[{
+        "type": "message",
         "role": "user",
         "content": [
-            {"type": "text", "text": "Describe this document."},
-            {"type": "file",
-             "file": {"file_data": f"data:application/pdf;base64,{pdf_b64}"}},
+            {"type": "input_text", "text": "Describe this document."},
+            {"type": "input_file",
+             "file_data": f"data:application/pdf;base64,{pdf_b64}"},
         ],
     }],
     extra_headers={"X-OpenRouter-Metadata": "enabled"},
 )
-print(resp.choices[0].message.content)
+print(resp.output_text)
 ```
 
 Three settings decide what happens to that file, and the call above sets none of them:
 
 1. **Which provider serves it.** `qwen/qwen4-35b-a3b` is a name, not a server. On the day I tested, eleven endpoints from nine providers sat behind it. You can pin one by adding `"provider": {"only": ["venice"], "allow_fallbacks": False}` to `extra_body`.
-2. **Who reads the PDF first.** OpenRouter can run a parser before the request reaches any provider: `"plugins": [{"id": "file-parser", "pdf": {"engine": "..."}}]`. The engine is `native` (pass the file through), `cloudflare-ai` (free text extraction) or `mistral-ocr` (paid OCR).
-3. **Whether you send a file at all.** You can render the pages to PNG yourself and send images instead.
+2. **Who reads the PDF first.** OpenRouter can run a parser before the request reaches any provider: `"plugins": [{"id": "file-parser", "pdf": {"engine": "..."}}]`. The engine is `native` (hand the file to the provider), `cloudflare-ai` (free text extraction) or `mistral-ocr` (paid OCR).
+3. **Whether you send a file at all.** You can render the pages to PNG yourself and send one image part per page instead. The parser only acts on file parts, so with images there's no engine to pick, and nothing reads the page before the model does.
 
-I also left out the `filename` field that OpenRouter's examples include. The name can end up in the model's context, and a model that can't read the file may answer from the name instead.[^api]
+I also left out the `filename` field that OpenRouter's examples include. The name can end up in the model's context, and a model that can't read the file may answer from the name instead.
 
-[^api]: The Responses API works the same way: the parts are `input_text` and `input_file`, and OpenRouter-only fields still go in `extra_body`. Apart from one example, I used Chat Completions below, because as of December it's the API where you can reuse a parse (see the end of the post).
+The call uses the Responses API, as OpenRouter's PDF docs do. Chat Completions takes the same three kinds of part under other names, and on either API the OpenRouter-only fields go in `extra_body`:
+
+```python
+pdf = f"data:application/pdf;base64,{pdf_b64}"
+png = f"data:image/png;base64,{png_b64}"
+
+# Responses API: responses.create(input=...)
+{"type": "input_text", "text": "Describe this document."}
+{"type": "input_file", "file_data": pdf}
+{"type": "input_image", "image_url": png, "detail": "auto"}
+
+# Chat Completions: chat.completions.create(messages=...)
+{"type": "text", "text": "Describe this document."}
+{"type": "file", "file": {"file_data": pdf}}
+{"type": "image_url", "image_url": {"url": png}}
+```
+
+Two things matter for PDFs. OpenRouter's Responses API is stateless, unlike OpenAI's: it rejects `store: true` and `previous_response_id`, so a follow-up question sends the whole conversation again, PDF included, just as Chat Completions does. And only Chat Completions lets that follow-up skip the parse, which I come back to at the end. Apart from the opening example, every measurement below ran on Chat Completions.
 
 The metadata header is optional, but I'd always send it. It adds an `openrouter_metadata` object to the response that says which provider served the request, which providers were tried before it, and whether a parser ran. I quote it a few times below.
 
 ## What "native PDF support" means
 
-"Supports PDF" sounds like one feature. It covers at least five different pipelines, and each one hands the model something different:
+"Supports PDF" sounds like one feature. It covers at least five different outcomes, and each one leaves the model with something different, or with nothing:
 
 - **The model's own lab converts it.** Anthropic's [PDF support docs](https://platform.claude.com/docs/en/build-with-claude/pdf-support) say Claude's API turns each page into an image and sends the page's extracted text alongside it. Google's [document understanding docs](https://aistudio.google.com/docs/document-processing) describe the same for Gemini: pages rendered as images, with the embedded text extracted alongside them. It's a documented feature of the lab's own API. I didn't test either one.
-- **The provider extracts the text layer.** Venice reads only the text in the file, so a scan comes back empty.
-- **The provider renders the pages.** Alibaba turns each page into images for the vision model, at about 2,750 tokens per Letter page.
+- **OpenRouter parses it first.** `cloudflare-ai` extracts the text layer for free. `mistral-ocr` runs OCR, and the docs say it also passes the model up to 8 images it extracts from the file. Either way the parse happens before the request reaches any provider. Mistral is the default whenever the model's catalog entry doesn't list file input, as Qwen4's doesn't, whatever the provider could have done.
+- **The provider extracts the text layer.** With the `native` engine, the file goes to the provider instead. [Venice's docs](https://docs.venice.ai/guides/features/file-inputs) say it turns every file into text before the model sees it, whatever the model, so a scan comes back empty.
+- **The provider reads the pages.** [Alibaba's docs](https://www.alibabacloud.com/help/en/model-studio/pdf-understanding) say it extracts the text and the images from a PDF, and they list the models it does this for, Qwen4-35B-A3B among them. It read the scan, and it billed about 2,750 tokens per Letter page, nearly six times Venice's count for the same pages, so it sees more than the text.
 - **The provider refuses the file.** Six of the nine answered with a 400. The ninth, Morph, was down all day.
-- **OpenRouter parses it first.** `cloudflare-ai` extracts the text layer for free, and `mistral-ocr` runs OCR. Mistral is the default whenever the model's catalog entry doesn't list file input, as Qwen4's doesn't, whatever the provider could have done.
+
+Then there's the path that skips all five: you convert the pages yourself and send images. No parser runs, and the provider hands the pixels to the model's vision encoder, as it would a photo.
 
 | Who converts the file | What the model sees | A scanned page |
 | --- | --- | --- |
 | Claude and Gemini APIs | page images and their text, per the docs | the page image |
-| Venice | the text layer | empty |
-| Alibaba | page images | read |
-| The other six providers | nothing, a 400 | refused |
 | `cloudflare-ai` | extracted text | empty |
-| `mistral-ocr` | OCR text | read |
+| `mistral-ocr` | OCR text, and up to 8 of the file's images, per the docs | read |
+| Venice | the text layer | empty |
+| Alibaba | text and images, per its docs | read |
+| The other six providers | nothing, a 400 | refused |
+| You, before sending | the page images you rendered | read |
 
 So "supports PDF" tells you nothing about what the model actually sees. That's why the rest of this post measures it.
 
@@ -154,18 +176,22 @@ So I asked each provider directly. I pinned it, set `engine: native`, turned off
 | Featherless | no | `400 The request was rejected as invalid.` |
 | Morph | down | a 400 about the request body |
 
+Three of the six refusals name the file part: Chutes, Makora and AkashML. The other three, PrimeIntellect, Io Net and Featherless, only say the request was invalid, but each of them answered when I pinned it and sent the scan as an image instead, so the file part is the likely cause.
+
 Morph was listed with 0% uptime for the previous day, and it still was when I checked again later that day, so I can't tell whether its 400 had anything to do with the PDF. It's the only provider I couldn't test any further, so from here on, "every provider" means the other eight. The other two of the eleven endpoints belong to PrimeIntellect, which runs three at different prices: `fast`, `flex` and a standard fp8 one. Pinning `primeintellect` by name reached the standard one, here and everywhere else in this post. I never got a PDF through to `fast` or `flex`: my one try at each was stopped by a workspace setting I describe further down, before it reached PrimeIntellect. Both accepted an image.
 
-So two of the nine providers take a PDF, six refuse it, and one was down. The catalog doesn't say which two, and if you read "no file input" on the model page you'd never think to try. The two that do accept a PDF also read it in very different ways, which I'll come back to.
+So two of the nine providers take a PDF, six refuse it, and one was down. The catalog doesn't say which two. Their own docs do: Venice takes files for any model, and Alibaba lists the models it reads PDFs for, Qwen4-35B-A3B included. But nothing on the model page sends you there, and "no file input" gives you no reason to go looking. The two that do accept a PDF also read it in very different ways, which I'll come back to.
 
 <div data-fig="pdf-endpoints"></div>
 
-When a provider refuses, the useful part of the error is buried. `error.message` only says "Provider returned error". The provider's own words are one level down:
+When a provider refuses, the useful part of the error is buried. These refusals came back on Chat Completions, where `error.message` only says "Provider returned error". The provider's own words are one level down:
 
 ```python
 err = resp_json.get("error") or {}
 raw = (err.get("metadata") or {}).get("raw")
 ```
+
+The Responses API reports errors in a shorter format, with a `code` such as `invalid_prompt` and a separate `error_type`. I didn't check whether the provider's words make it through there.
 
 Since the figure shows quantization: Featherless was the only bf16 endpoint, Chutes and Makora serve fp4, and Alibaba doesn't say. The router doesn't prefer higher precision by itself. If it matters to you, filter for it with `"provider": {"quantizations": ["bf16"]}`.
 
@@ -175,15 +201,17 @@ Since the figure shows quantization: Featherless was the only bf16 endpoint, Chu
 
 The docs describe the three engines roughly like this:[^docs]
 
-- `native` sends the file to the provider as it is. It only works if the provider accepts file parts, and you pay for however many tokens the provider decides the file is worth.
+- `native` hands the file to the provider. The docs say it's only for models that take files natively, and it's charged as input tokens, however many the provider decides the file is worth.
 - `cloudflare-ai` converts the PDF to markdown with Cloudflare Workers AI, for free. It extracts the text layer and doesn't do OCR, so a scan comes back empty.
-- `mistral-ocr` runs OCR, at $2 per 1,000 pages.
+- `mistral-ocr` runs OCR, at $2 per 1,000 pages. It also passes the model up to 8 images extracted from the file, and drops any beyond that.
 
 [^docs]: OpenRouter, [PDF Inputs](https://openrouter.ai/docs/guides/overview/multimodal/pdfs). The older engine name `pdf-text` now maps to `cloudflare-ai`.
 
+The docs and my results disagree on one point. By the docs, `native` is only for models that take files natively, and Qwen4's entry says it doesn't. When I named it in the request, it went through anyway, and Venice and Alibaba both answered. The one place I saw OpenRouter enforce that rule was a workspace setting I describe further down.
+
 If you don't name one, the docs say OpenRouter uses native when the model supports files and `mistral-ocr` otherwise. The word that matters there is "model". Qwen4's catalog entry doesn't list files, so every request I sent without an engine went through Mistral OCR, including requests pinned to Venice and Alibaba, the two providers that could have read the file themselves.
 
-Here is the metadata from the opening example with the scan attached, trimmed to the useful parts. I sent this one through the Responses API, which returns the same object:
+Here is the metadata from the opening example with the scan attached, trimmed to the useful parts. Chat Completions returns the same object:
 
 ```json
 {
@@ -210,11 +238,11 @@ The trouble is the price. Here is the 13-page contract both ways on the same pro
 
 Leaving out one field cost 59 times as much. OCR costs $0.002 a page whatever the model, and most providers charge $0.06 per million input tokens for Qwen4, so on a model this cheap the OCR fee is nearly the whole bill. On the contract, OCR was $0.026 of a $0.0264 bill. On a cheaper provider the gap is wider: the free parser cost $0.0003 on Venice and on Chutes, and the OCR fee doesn't change.
 
-The page counts differed too. Both paths found every field, but with OCR the model reported 1 page for the 4-page résumé and 10 for the 13-page contract. With `cloudflare-ai` it reported 4 and 13.
+The page counts differed too. Both paths found every field, but with OCR the model reported 1 page for the 4-page résumé and 10 for the 13-page contract. With `cloudflare-ai` it reported 4 and 13. The OCR fee in those two bills covers 4 and 13 pages, so Mistral parsed every page, and the count went wrong somewhere after that.
 
 ## Same document, different bills
 
-The same file can come back right or empty, with the right page count or the wrong one, and the 13-page contract cost anywhere from $0.0003 to $0.0264 depending on the path. What decides it is what the model is shown. Venice's native path and `cloudflare-ai` give the model the text layer, `mistral-ocr` gives it OCR text, and Alibaba's native path and page images give it pictures of the pages. Each table below lists them in that order.
+The same file can come back right or empty, with the right page count or the wrong one, and the 13-page contract cost anywhere from $0.0003 to $0.0264 depending on the path. What decides it is what the model is shown. Venice's native path and `cloudflare-ai` give the model the text layer, `mistral-ocr` gives it OCR text plus any images it extracts, and Alibaba's native path and page images let it look at the pages. Each table below lists them in that order.
 
 In each table, "Fields" is how many of the requested fields the model got right, checked by a script against the document. "Pages" is the page count the model reported, with ✗ where it was wrong. "Cost" is what OpenRouter billed for one request, with no cache discount. How each row was run is under the tables.
 
@@ -238,7 +266,7 @@ In each table, "Fields" is how many of the requested fields the model got right,
 | native, Alibaba | 4/4 | 4 | 11,191 | $0.0007 |
 | page images | 4/4 | 4 | 3,744 | $0.0002 |
 
-**The contract** (13 pages, text layer, signature page). Every path found all seven fields, so the difference is the bill. OCR cost 59 times as much as the free parser and reported 10 pages, and Alibaba's native path cost almost three times as much as the page images.
+**The contract** (13 pages, text layer, signature page). Every path found all seven fields, so the difference is the bill. OCR cost 59 times as much as the free parser and reported 10 pages, and Alibaba's native path, as OpenRouter billed it, cost almost three times as much as the page images.
 
 | Path | Fields | Pages | Tokens | Cost |
 | --- | :-: | :-: | --: | --: |
@@ -258,7 +286,7 @@ Three more things are worth a closer look.
 
 How the rows were run, all on December 7:
 
-- **Native rows** were pinned to the provider named, one request each, so they're at that provider's price: $0.04 per million input tokens on Venice and $0.06 on Alibaba.
+- **Native rows** were pinned to the provider named, one request each, so they're at that provider's price: $0.04 per million input tokens on Venice and $0.06 on Alibaba. Alibaba's docs also list a parsing fee of $0.003 a page ($0.0033 in Singapore), which would add $0.039 or more to the contract's cost. None of the Alibaba costs here includes it: they're tokens alone. The same docs require a `filename` with base64 input, and I sent none, so either OpenRouter changed the file part on the way or Alibaba let it through without one. Nothing in the response says which, so I can't tell you exactly what Alibaba received.
 - **Parser rows** weren't pinned. The router sent most of them to Io Net, after Venice answered with a 429 or a 400, and every cost in those rows is Io Net's, at $0.06. The parse happens before routing, so each parse came to the same token count on every provider that served it.
 - **Leaving out the engine** ran `mistral-ocr` every time. The metadata said so on each of those requests, and the fields, pages and tokens matched the `mistral-ocr` rows, so it has no row of its own.
 - **Page images** were 100 dpi renders. I pinned the scan and the contract to each of the eight providers, and every provider that answered got the same fields and tokens: seven on the scan and five on the contract, while the rest refused or timed out, as described further down. Their cost is at $0.06 per million, what most providers charge. The résumé went once, unpinned, and Io Net answered after Venice refused its four images.
@@ -298,14 +326,33 @@ tmp = pathlib.Path(tempfile.mkdtemp())
 subprocess.run(["pdftoppm", "-png", "-r", "100", "contract.pdf", str(tmp / "p")],
                check=True)
 
-content = [{"type": "text", "text": PROMPT}]
+content = [{"type": "input_text", "text": PROMPT}]
 for page in sorted(tmp.glob("p-*.png")):
     b64 = base64.b64encode(page.read_bytes()).decode()
-    content.append({"type": "image_url",
-                    "image_url": {"url": f"data:image/png;base64,{b64}"}})
+    content.append({"type": "input_image", "detail": "auto",
+                    "image_url": f"data:image/png;base64,{b64}"})
+
+resp = client.responses.create(
+    model="qwen/qwen4-35b-a3b",
+    input=[{"type": "message", "role": "user", "content": content}],
+)
 ```
 
-There's no parser and no engine, so nobody else's extraction sits between the page and the model. All eight providers accept images. Images and Alibaba's native path were the only two that got every field and the page count right on all three documents, and images were the cheaper of the two on the résumé and the contract. On the contract's signature page they also picked up the QR code, which the text-only paths never mentioned. The 13-page contract cost $0.0008 as images, less than twice what the free parser cost on Io Net, while the OCR default cost 34 times as much.
+In the request, the only change from the opening example is the part type: one `input_image` per page where there was one `input_file`. What changes is who converts the PDF. A file part leaves that to someone else, and the engine setting and the provider decide who. Image parts arrive already converted: no parser runs, the engine setting doesn't apply, and the provider gives the pixels to the model's vision encoder like any other image.
+
+| | A file part | Image parts |
+| --- | --- | --- |
+| You send | the PDF, in one part | one part per page, rendered by you |
+| Converted by | OpenRouter's parser, or the provider with `native` | you, before sending |
+| Taken as sent by | 2 of 9 providers, Venice and Alibaba | all eight that were up |
+| The model reads | text, OCR text or page images, depending on the path | the pixels you sent |
+| Tokens set by | whoever converted it | your resolution: 920 a Letter page at 100 dpi |
+| Extra fees | $2 per 1,000 pages with `mistral-ocr` | none |
+| Limits | 5 MiB and 25 files on `cloudflare-ai`, 5 files natively on Venice | 3 images on Venice, 8 on Io Net, 250 on Alibaba |
+
+Because you render the pages, you choose the resolution, so you can price a request before you send it (the next section shows how), and you know what the model was given, because you made it. What you give up is the text layer: the model reads every character off the pixels, so a page is only as legible as your render. At 100 dpi, every field in these three documents was.
+
+Images and Alibaba's native path were the only two that got every field right on all three documents and the page count right on the résumé and the contract, and images cost less than Alibaba on both of those. On the contract's signature page they also picked up the QR code, which the text-only paths never mentioned. The 13-page contract cost $0.0008 as images, less than twice what the free parser cost on Io Net, while the OCR default cost 34 times as much.
 
 Providers still differ here. Pinned, two of the eight refused the 13-page contract, and a third was unreliable:
 
@@ -381,7 +428,7 @@ For body text, 100 dpi is plenty. At that resolution a page costs about twice it
 
 ## Checking the bill
 
-A formula is only useful if the providers bill by it. The check is a subtraction: send a two-character prompt with and without an image, and take the difference in `usage.prompt_tokens`.
+A formula is only useful if the providers bill by it. The check is a subtraction: send a two-character prompt with and without an image, and take the difference in the prompt tokens: `usage.prompt_tokens` on Chat Completions, where I ran it, and `usage.input_tokens` on the Responses API.
 
 ```python
 def billed_image_tokens(slug: str, png: bytes) -> int:
@@ -391,13 +438,13 @@ def billed_image_tokens(slug: str, png: bytes) -> int:
     return with_img - base
 ```
 
-I ran it on all eight providers with synthetic PNGs at seven sizes, from 425×550 up to 5100×6600, one of them the size of the scan's 100 dpi render. Every provider billed exactly the prediction plus two, at every size. Quantization made no difference either: the bf16 provider billed the same as the fp4 and fp8 ones, because the resizing happens before the weights are involved.
+I ran it on all eight providers with synthetic PNGs at seven sizes, from 425×550 up to 5100×6600, one of them the size of the scan's 100 dpi render. Every provider billed exactly the prediction plus two, at every size. Quantization made no difference either: the bf16 provider billed the same as the fp4 and fp8 ones, because the resizing happens before the weights are involved. The figure shows five of the seven sizes.
 
 <div data-fig="pdf-bill-audit"></div>
 
 ## Size and count limits
 
-The docs don't list any of these. They mention that oversized requests fail with a 413 and stop there.[^files] So I made the payloads bigger until something broke.
+OpenRouter's docs don't list any of these. Its [errors page](https://openrouter.ai/docs/api_reference/errors-and-debugging) says a request body over the maximum allowed size gets a 413, without saying what the maximum is.[^files] So I made the payloads bigger until something broke.
 
 [^files]: OpenRouter also has a separate Files API with a 100 MB cap. Everything here uses the inline `file_data` path.
 
@@ -407,8 +454,8 @@ The docs don't list any of these. They mention that oversized requests fail with
 | --- | --- |
 | `cloudflare-ai` | 5 MiB: 5,240,002 bytes worked, and 5,245,002 failed with "The file exceeds the maximum size supported by the file parser." |
 | `mistral-ocr` | 32, 40, 50, 64 and 75 MB all worked. 75 MB took 57 seconds. |
-| native, Venice | 32 MB failed with `413 Request Entity Too Large`. |
-| native, Alibaba | 32 MB failed with "A Timeout Occurred" after 135 seconds. |
+| native, Venice | 32 MB failed with `413 Request Entity Too Large`. Venice's docs give 25 MB per file. |
+| native, Alibaba | 32 MB failed with "A Timeout Occurred" after 135 seconds, although Alibaba's docs allow 150 MB. |
 | page images | 49.6 MB in one request worked. 59.6 MB failed with "Downloaded image content cannot exceed 30MB". |
 
 The OCR path took the biggest file, a 75 MB PDF, which is 100 MB once base64-encoded. Page images stopped between 49.6 and 59.6 MB in one request, although the error says the limit is 30MB. Neither Venice nor Alibaba read a 32 MB PDF natively.
@@ -477,7 +524,9 @@ followup = client.chat.completions.create(
     ])
 ```
 
-The first request on the contract cost $0.026, almost all of it OCR. The follow-up, with the whole contract still attached, cost $0.00044 on Alibaba. An earlier run on Io Net cost $0.00013, but that one also got a cache discount. The metadata showed no parse either time. On the Responses API the annotations list came back empty, so there was nothing to reuse.
+The first request on the contract cost $0.026, almost all of it OCR. The follow-up, with the whole contract still attached, cost $0.00044 on Alibaba. An earlier run on Io Net cost $0.00013, but that one also got a cache discount. The metadata showed no parse either time.
+
+On the Responses API the annotations list came back empty, and OpenRouter's docs say the annotations it returns there can't be sent back to skip the parse. With that API stateless as well, every follow-up parses the file again, so with OCR, each question about the contract would pay the $0.026 again. That's the one place I'd still pick Chat Completions. Page images have nothing to reuse on either API: each turn sends them again, and on providers that cache, the repeat costs less.
 
 ## Try it yourself
 
@@ -488,11 +537,11 @@ The lab puts the measurements together. Pick a route, an engine and a kind of do
 ## What I'd do
 
 1. **Always name the engine.** Use `cloudflare-ai` for born-digital PDFs, keeping each file under 5 MiB and each request to 25 files or fewer. Use `mistral-ocr` only for scans. Leaving the engine out runs OCR on every page, at $0.002 a page.
-2. **For anything that matters, send page images at 100 dpi.** Every provider accepts them, they read both the scan and the signature page, and the 13-page contract cost $0.0008. If you pin a provider, check its image limit first (Venice 3, Io Net 8, Alibaba 250), and avoid Chutes, which failed six of my seven requests with real pages. Unpinned, the router finds a provider that takes them, though the retries can add half a minute.
+2. **For anything that matters, send page images at 100 dpi.** Every provider takes images, though each has its own limit. They read both the scan and the signature page, and the 13-page contract cost $0.0008. If you pin a provider, check its limit first (Venice 3, Io Net 8, Alibaba 250), and avoid Chutes, which failed six of my seven requests with real pages. Unpinned, the router finds a provider that takes them, though the retries can add half a minute.
 3. **If you want native PDF input, pin the provider.** Venice reads only the text layer, and Alibaba reads the pages, at about three times the tokens of 100 dpi images on a Letter page. Unpinned, all five of my native requests were refused by Chutes and then answered by Venice, so the scan came back empty. If you want Alibaba's reading, pin it with `"only": ["alibaba"]`.
-4. **Send the metadata header and read it.** `attempts` shows which providers refused you, and `pipeline` shows whether a parser ran and how many pages it charged for. The free parser never showed up there in my runs, so check `usage.prompt_tokens` and `usage.cost` too.
-5. **Reuse parses.** Send the annotations back with the next turn, on Chat Completions.
+4. **Send the metadata header and read it.** `attempts` shows which providers refused you, and `pipeline` shows whether a parser ran and how many pages it charged for. The free parser never showed up there in my runs, so check the token count (`usage.input_tokens` on the Responses API, `usage.prompt_tokens` on Chat Completions) and `usage.cost` too.
+5. **Ask follow-ups about a parsed PDF on Chat Completions.** Send the annotations back with the next turn and the parse isn't billed again. The Responses API can't skip it.
 
-PDF support depends on the provider, not the model, and the catalog describes only the model. If PDFs matter to your application, run your own documents through the providers you'll actually use before you trust anyone's numbers, mine included.
+What the model sees of a PDF depends on who converts it, OpenRouter or the provider, and the catalog describes only the model. If PDFs matter to your application, run your own documents through the providers you'll actually use before you trust anyone's numbers, mine included.
 
-_Measured on December 7, 2026 against `qwen/qwen4-35b-a3b` (deployment `qwen4-35b-a3b-20261203`) through OpenRouter's Chat Completions API, with the metadata header on, temperature 0, reasoning off, and no `filename` on any file part. Prices and provider lists change every week._
+_Measured on December 7, 2026 against `qwen/qwen4-35b-a3b` (deployment `qwen4-35b-a3b-20261203`) through OpenRouter's Chat Completions API, apart from the opening example on its Responses API, with the metadata header on, temperature 0, reasoning off, and no `filename` on any file part. Prices and provider lists change every week._
