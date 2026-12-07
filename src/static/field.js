@@ -1617,12 +1617,13 @@ Pt scene(int sc, vec4 P, vec4 X, vec4 seed, float rev, float age) {
     if (sc == 0) {
       a = 0.0;
     } else {
-      // Settled paper: faint (or gone, on a page), swelling under the pointer.
+      // Settled paper: faint (or gone, on a page), brightening a little
+      // under the pointer.
       float d = length(p.xy - uMouseW);
       float lens = exp(-d * d * uLens.z) * uMouseAmt * live;
       s *= 1.0 + uLens.x * lens;
       a = uRest + uLens.y * lens;
-      tint = lens;
+      tint = 0.5 * lens;
       hue = 0.36;
     }
   } else {
@@ -1931,8 +1932,13 @@ void main() {
   vec2 d = cp.xy / cp.w - uMouse;
   d.x *= uAspect;
   float r = length(d);
+  // The pointer parts a figure's dots. On the lattice it only swells it:
+  // dots move out a few pixels, most at mid-radius and not at all under
+  // the pointer, so no hole or streaks open up there.
+  float lattice = mix(uSA == 0 || uSA == 10 ? 1.0 : 0.0, uSB == 0 || uSB == 10 ? 1.0 : 0.0, m);
   float push = uMouseAmt * (1.0 - smoothstep(0.0, 0.2, r)) * (1.0 - uReduce);
-  vp.xy += (d / max(r, 1e-4)) * push * 0.075 * (-vp.z) / uProj[1][1];
+  vec2 shove = mix((d / max(r, 1e-4)) * 0.075, d * 0.3, lattice);
+  vp.xy += shove * push * (-vp.z) / uProj[1][1];
   gl_Position = uProj * vp;
 
   // The star field fills the frame, so it thins out behind the words.
@@ -1945,7 +1951,7 @@ void main() {
     alpha *= 1.0 - veil * copy;
   }
 
-  float px = size * uPx / max(-vp.z, 0.05) * (1.0 + push * 0.5);
+  float px = size * uPx / max(-vp.z, 0.05) * (1.0 + push * mix(0.5, 0.15, lattice));
   vPx = max(px, 1.4);
   float cov = clamp(px / 1.4, 0.0, 1.0);
   gl_PointSize = min(vPx, 64.0);
@@ -2425,8 +2431,8 @@ void main() {
     // The settled paper: a faint lattice on the deck, nothing on a page
     // (the CSS dots are already there); the pointer lens is smaller there.
     gl.uniform1f(U.uRest, PAGE ? 0 : 0.22);
-    if (PAGE) gl.uniform3f(U.uLens, 1.5, 0.5, 12);
-    else gl.uniform3f(U.uLens, 2.4, 0.78, 2.6);
+    if (PAGE) gl.uniform3f(U.uLens, 0.4, 0.22, 14);
+    else gl.uniform3f(U.uLens, 0.5, 0.26, 5);
 
     if (reduce) {
       // No flight: the two figures crossfade in place.
