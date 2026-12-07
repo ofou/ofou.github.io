@@ -201,8 +201,6 @@ Here is the metadata from the opening example with the scan attached, trimmed to
 }
 ```
 
-Venice was rate-limited, the router moved on to Io Net, and Mistral had read the page before either of them saw it. The answer was fine. The model even pointed out the OCR mistakes it was reading around, such as "NURSAL" where the poster says "WHEREAS".
-
 The trouble is the price. Here is the 13-page contract both ways on the same provider, Io Net, using the first request of each so neither got a cache discount:
 
 | Request | What ran | Cost |
