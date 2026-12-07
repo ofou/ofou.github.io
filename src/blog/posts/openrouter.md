@@ -210,7 +210,7 @@ The trouble is the price. Here is the 13-page contract both ways on the same pro
 
 Leaving out one field cost 59 times as much. OCR costs $0.002 a page whatever the model, and most providers charge $0.06 per million input tokens for Qwen4, so on a model this cheap the OCR fee is nearly the whole bill. On the contract, OCR was $0.026 of a $0.0264 bill. On a cheaper provider the gap is wider: the free parser cost $0.0003 on Venice and on Chutes, and the OCR fee doesn't change.
 
-On a born-digital file the free parser also gave the better answer. Both paths got all seven contract fields right, but reading the OCR text, the model miscounted the pages. The metadata said Mistral had parsed 13 pages of the contract and 4 of the résumé, and the model reported 10 and 1. With `cloudflare-ai` it said 13 and 4.
+The page counts differed too. Both paths found every field, but with OCR the model reported 1 page for the 4-page résumé and 10 for the 13-page contract. With `cloudflare-ai` it reported 4 and 13.
 
 ## Same document, different bills
 
