@@ -18,7 +18,7 @@ layout: presentation
 
 <img src="/static/images/E1031983-712A-4347-AFF4-D3F293CA39D9_1_201_a.jpeg" alt="Portrait of Omar Olivares, AI engineer, smiling in London" class="avatar">
 
-I'm a Senior AI Engineer with strong interests in interpretability, alignment, and agentic systems. Lately, I've been obsessive about exploring how digital and biological brains work, brain organoids, and building my own startups in stealth mode.
+I'm a Senior AI Engineer with strong interests in interpretability, alignment, and agentic systems. Lately, I've been obsessive about exploring how digital and biological brains work, brain organoids, and building my own startups in stealth mode. I also like to compete in hackathons and events.
 
 Fig. 1. Me on the Millennium Bridge in London, set as a halftone: each dot is sized by the photograph underneath it. Move your pointer through it.
 {: .figcap }
