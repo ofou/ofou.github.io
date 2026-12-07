@@ -1,0 +1,84 @@
+{
+  "artist": "Omar Nomad",
+  "spotify": "https://open.spotify.com/artist/5e6x7QJXOGbkDEPpEOWm1w",
+  "apple": "https://music.apple.com/us/artist/1600939432",
+  "tracks": [
+    {
+      "code": "BCN",
+      "city": "Barcelona",
+      "title": "BCN",
+      "released": "2008-02-03",
+      "ms": 98189,
+      "cover": "/static/images/music/bcn.jpg",
+      "preview": "https://audio-ssl.itunes.apple.com/itunes-assets/AudioPreview221/v4/5f/bf/59/5fbf5909-bd57-4d0d-3aa7-6611f23f4e03/mzaf_187074764067854750.plus.aac.p.m4a",
+      "spotify": "https://open.spotify.com/track/3dBcCHO4GzIWiXlKMEDwkJ",
+      "apple": "https://music.apple.com/us/album/bcn/1787254655?i=1787254656"
+    },
+    {
+      "code": "MAD",
+      "city": "Madrid",
+      "title": "MAD",
+      "released": "2011-02-24",
+      "ms": 108278,
+      "cover": "/static/images/music/mad.jpg",
+      "preview": "https://audio-ssl.itunes.apple.com/itunes-assets/AudioPreview211/v4/59/ea/c7/59eac71e-a9ad-935f-8314-6fdecc063f42/mzaf_7273261283980556607.plus.aac.p.m4a",
+      "spotify": "https://open.spotify.com/track/1wvRAazVfeOs3jIxTftNAR",
+      "apple": "https://music.apple.com/us/album/mad/1788507086?i=1788507087"
+    },
+    {
+      "code": "PNT",
+      "city": "Puerto Natales",
+      "title": "PNT",
+      "released": "2017-04-01",
+      "ms": 89559,
+      "cover": "/static/images/music/pnt.jpg",
+      "preview": "https://audio-ssl.itunes.apple.com/itunes-assets/AudioPreview211/v4/f2/fd/85/f2fd85f2-a9b4-0728-6c3d-a6a37efb04d5/mzaf_5548941629516204833.plus.aac.p.m4a",
+      "spotify": "https://open.spotify.com/track/3lIfDGVaqbP4oPTYJMDTLv",
+      "apple": "https://music.apple.com/us/album/pnt/1830785104?i=1830785105"
+    },
+    {
+      "code": "SCL",
+      "city": "Santiago",
+      "title": "SCL",
+      "released": "2021-12-21",
+      "ms": 89302,
+      "cover": "/static/images/music/scl.jpg",
+      "preview": "https://audio-ssl.itunes.apple.com/itunes-assets/AudioPreview126/v4/3b/c9/e3/3bc9e32d-61c2-e0a1-31d8-a4c1c9e8796a/mzaf_3819225260152782835.plus.aac.p.m4a",
+      "spotify": "https://open.spotify.com/track/1vzUu5KOIKMVeJK6FxtNrL",
+      "apple": "https://music.apple.com/us/album/scl/1600939578?i=1600939579"
+    },
+    {
+      "code": "VLC",
+      "city": "Valencia",
+      "title": "VLC",
+      "released": "2022-03-22",
+      "ms": 65352,
+      "cover": "/static/images/music/vlc.jpg",
+      "preview": "https://audio-ssl.itunes.apple.com/itunes-assets/AudioPreview126/v4/b0/85/95/b08595fd-bf8d-d357-7778-9f0c7d6c6748/mzaf_2612542779783054262.plus.aac.p.m4a",
+      "spotify": "https://open.spotify.com/track/6yzn4b15yvdKu8RFfNEwTE",
+      "apple": "https://music.apple.com/us/album/vlc/1609660847?i=1609660848"
+    },
+    {
+      "code": "LAX",
+      "city": "Los Angeles",
+      "title": "LAX (Instrumental)",
+      "released": "2022-03-28",
+      "ms": 210000,
+      "cover": "/static/images/music/lax.jpg",
+      "preview": "https://audio-ssl.itunes.apple.com/itunes-assets/AudioPreview126/v4/94/e6/42/94e64246-5584-c2d2-0607-c7498f75234e/mzaf_6428442927306272704.plus.aac.p.m4a",
+      "spotify": "https://open.spotify.com/track/7ibPabmWP6Zp07q7umKQgK",
+      "apple": "https://music.apple.com/us/album/lax-instrumental/1610379733?i=1610379735"
+    },
+    {
+      "code": "MIA",
+      "city": "Miami",
+      "title": "MIA (Instrumental)",
+      "released": "2022-04-07",
+      "ms": 116376,
+      "cover": "/static/images/music/mia.jpg",
+      "preview": "https://audio-ssl.itunes.apple.com/itunes-assets/AudioPreview126/v4/12/c9/56/12c956dc-0860-a587-4e68-b41a505e17c9/mzaf_9456462741433040710.plus.aac.p.m4a",
+      "spotify": "https://open.spotify.com/track/4tIWbCN0b5kGYJKLF9jLzi",
+      "apple": "https://music.apple.com/us/album/mia-instrumental/1609650291?i=1609650293"
+    }
+  ]
+}

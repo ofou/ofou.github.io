@@ -5,6 +5,7 @@ Markdown in `src/`, one script, no framework.
 ```sh
 uv run build.py            # → _site/  (also fetches front-end vendors)
 uv run build.py --serve    # → http://localhost:8000
+uv run music.py            # refresh the home page's singles after a release
 ```
 
 | Path                 | What                                                  |
@@ -15,6 +16,7 @@ uv run build.py --serve    # → http://localhost:8000
 | `src/projects/`      | Projects → `/projects/<name>/`                        |
 | `src/static/`        | Assets → `/static/` (`_*` skipped; cv/thesis at root) |
 | `src/references.bib` | BibTeX for `[@key]`                                   |
+| `src/music.json`     | Singles on the home page (written by `music.py`)      |
 
 Front matter is YAML. `title` + `date` set the permalink; `draft: true` skips the build. `<!-- more -->` splits the lede. Cite with `[@key]`; math with `$…$` (KaTeX).
 

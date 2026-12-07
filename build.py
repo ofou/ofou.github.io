@@ -1249,7 +1249,7 @@ def listing(
 # draws behind it: `## Heading {: data-scene="brain" data-kicker="Brains" }`.
 # Inside a plate, a paragraph tagged `{: .figcap }` becomes the figure
 # caption, `{: .stats }` splits on " · " into big numerals, and three
-# comments expand: <!-- latest-posts -->, <!-- beat -->, <!-- contact -->.
+# comments expand: <!-- latest-posts -->, <!-- music -->, <!-- contact -->.
 # field.js and field.css do the rest; without them it reads as one column.
 
 ROMAN = "I II III IV V VI VII VIII IX X XI XII XIII XIV XV XVI".split()
@@ -1290,14 +1290,46 @@ def field_assets(*, portrait: bool = False) -> str:
 <script defer src="/static/field.js"></script>"""
 
 
-BEAT_BUTTON = (
-    '<p class="beat-row">'
-    '<button class="beat" type="button" aria-pressed="false" hidden>'
-    '<span class="beat-icon" aria-hidden="true"><i></i><i></i><i></i></span>'
-    '<span class="beat-label">Play a beat</span></button>'
-    '<span class="beat-note" hidden>Synthesised in your browser while you listen.</span>'
-    "</p>"
-)
+MUSIC = SRC / "music.json"
+
+
+def deck_music() -> str:
+    """The singles, oldest first, from src/music.json (music.py refreshes it).
+
+    Each row's cover hides a play button that field.js reveals: it plays
+    Apple's 30-second preview through an analyser, so the ridgeline listens
+    to it. The rest of the row links to the track on Spotify."""
+    if not MUSIC.exists():
+        return ""
+    data = json.loads(MUSIC.read_text(encoding="utf-8"))
+
+    def attr(s: object) -> str:
+        return html_lib.escape(str(s), quote=True)
+
+    rows = []
+    for t in data["tracks"]:
+        code, city, year = attr(t["code"]), attr(t["city"]), t["released"][:4]
+        secs = round(t["ms"] / 1000)
+        rows.append(
+            '<li class="track"><span class="track-art">'
+            f'<img src="{attr(t["cover"])}" alt="" width="96" height="96" '
+            'loading="lazy" decoding="async">'
+            f'<button class="track-play" type="button" aria-pressed="false" '
+            f'aria-label="Play 30 seconds of {code}" data-code="{code}" '
+            f'data-src="{attr(t["preview"])}" hidden><span class="beat-icon" '
+            'aria-hidden="true"><i></i><i></i><i></i></span></button></span>'
+            f'<a class="track-link" href="{attr(t["spotify"])}" '
+            f'aria-label="{code}, {city}, {year}, on Spotify">'
+            f'<b class="track-code">{code}</b><span class="track-city">{city}</span>'
+            f'<span class="track-year">{year}</span>'
+            f'<span class="track-len">{secs // 60}:{secs % 60:02d}</span></a></li>'
+        )
+    return (
+        f'<ul class="tracks">{"".join(rows)}</ul>'
+        f'<p class="tracks-note"><span>Previews from <a href="{attr(data["apple"])}">'
+        f'Apple Music</a></span>{SEP}<span>Full tracks on '
+        f'<a href="{attr(data["spotify"])}">Spotify</a></span></p>'
+    )
 
 
 def _attr(attrs: str, name: str) -> str:
@@ -1401,7 +1433,7 @@ def presentation(page: Page, posts: list[Page]) -> str:
             body = body[: am.start()] + body[am.end() :]
         body = STATS_RE.sub(lambda s: stats_html(s.group(1)), body)
         body = body.replace("<!-- latest-posts -->", deck_posts(posts))
-        body = body.replace("<!-- beat -->", BEAT_BUTTON)
+        body = body.replace("<!-- music -->", deck_music())
         body = body.replace("<!-- contact -->", deck_contact())
 
         clock = '<time class="clock"></time>' if n == 0 else ""

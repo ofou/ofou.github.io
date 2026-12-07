@@ -183,222 +183,90 @@
   }
 
   /* ================================================================
-     A beat, synthesised on demand (music plate).
+     A 30-second preview of one of the singles (music plate), played
+     through an analyser so the ridgeline can listen to it.
      ================================================================ */
 
   const Beat = (() => {
     const AC = window.AudioContext || window.webkitAudioContext;
     if (!AC) return null;
     let ctx = null;
-    let out = null;
     let an = null;
     let bins = null;
-    let noise = null;
-    let timer = 0;
-    let playing = false;
-    let step = 0;
-    let next = 0;
-    const BPM = 84;
-    const SIX = 60 / BPM / 4; // one sixteenth
-    const mtof = (m) => 440 * Math.pow(2, (m - 69) / 12);
-    // Fmaj7, Em7, Dm7, Cmaj7: the four-bar loop, voiced low and close.
-    const CHORDS = [
-      [53, 57, 60, 64],
-      [52, 55, 59, 62],
-      [50, 53, 57, 60],
-      [48, 52, 55, 59],
-    ];
-    const BASS = [41, 40, 38, 36];
-    const KICK = [1, 0, 0, 0, 0, 0, 0, 0.6, 1, 0, 0.8, 0, 0, 0, 0, 0];
-    const SNARE = [0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0.25];
-    const HAT = [1, 0, 0.6, 0, 1, 0, 0.6, 0.4, 1, 0, 0.6, 0, 1, 0.3, 0.6, 0];
+    let clip = null; // the <audio> every preview plays through
+    let gain = null;
+    let track = null; // code of the single playing, if any
+    const changed = new Set();
+    const emit = () => changed.forEach((f) => f());
 
+    // The previews come from Apple's CDN, which allows cross-origin reads;
+    // without crossOrigin the analyser would hear only silence.
     function init() {
       ctx = new AC();
-      out = ctx.createGain();
-      out.gain.value = 0.0001;
-      const tone = ctx.createBiquadFilter();
-      tone.type = "lowpass";
-      tone.frequency.value = 6800;
-      tone.Q.value = 0.2;
-      const comp = ctx.createDynamicsCompressor();
-      comp.threshold.value = -16;
-      comp.ratio.value = 3;
-      comp.attack.value = 0.005;
-      comp.release.value = 0.22;
       an = ctx.createAnalyser();
       an.fftSize = 256;
       an.smoothingTimeConstant = 0.6;
-      out.connect(tone).connect(comp).connect(an).connect(ctx.destination);
       bins = new Uint8Array(an.frequencyBinCount);
-
-      noise = ctx.createBuffer(1, ctx.sampleRate, ctx.sampleRate);
-      const d = noise.getChannelData(0);
-      for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
-
-      // Vinyl: sparse clicks over a little hiss, looped.
-      const crackle = ctx.createBuffer(1, ctx.sampleRate * 3, ctx.sampleRate);
-      const c = crackle.getChannelData(0);
-      for (let i = 0; i < c.length; i++) {
-        c[i] = (Math.random() * 2 - 1) * 0.012;
-        if (Math.random() < 0.0004) c[i] += (Math.random() * 2 - 1) * 0.7;
-      }
-      const src = ctx.createBufferSource();
-      src.buffer = crackle;
-      src.loop = true;
-      const hp = ctx.createBiquadFilter();
-      hp.type = "highpass";
-      hp.frequency.value = 1200;
-      const g = ctx.createGain();
-      g.gain.value = 0.22;
-      src.connect(hp).connect(g).connect(out);
-      src.start();
+      gain = ctx.createGain();
+      gain.gain.value = 0.0001;
+      clip = new Audio();
+      clip.crossOrigin = "anonymous";
+      clip.preload = "none";
+      ctx.createMediaElementSource(clip).connect(gain).connect(an).connect(ctx.destination);
+      const done = () => {
+        if (track === null) return;
+        track = null;
+        idleLater();
+        emit();
+      };
+      clip.addEventListener("ended", done);
+      clip.addEventListener("error", done);
     }
 
-    function env(g, t, peak, attack, decay) {
-      g.gain.setValueAtTime(0.0001, t);
-      g.gain.exponentialRampToValueAtTime(peak, t + attack);
-      g.gain.exponentialRampToValueAtTime(0.0001, t + attack + decay);
-    }
-
-    function kick(t, v) {
-      const o = ctx.createOscillator();
-      const g = ctx.createGain();
-      o.type = "sine";
-      o.frequency.setValueAtTime(150, t);
-      o.frequency.exponentialRampToValueAtTime(44, t + 0.13);
-      env(g, t, 0.95 * v, 0.004, 0.42);
-      o.connect(g).connect(out);
-      o.start(t);
-      o.stop(t + 0.5);
-    }
-
-    function snare(t, v) {
-      const s = ctx.createBufferSource();
-      s.buffer = noise;
-      const bp = ctx.createBiquadFilter();
-      bp.type = "bandpass";
-      bp.frequency.value = 1800;
-      bp.Q.value = 0.8;
-      const g = ctx.createGain();
-      env(g, t, 0.5 * v, 0.003, 0.2);
-      s.connect(bp).connect(g).connect(out);
-      s.start(t, Math.random() * 0.5);
-      s.stop(t + 0.26);
-      const o = ctx.createOscillator();
-      const og = ctx.createGain();
-      o.type = "triangle";
-      o.frequency.setValueAtTime(200, t);
-      o.frequency.exponentialRampToValueAtTime(130, t + 0.09);
-      env(og, t, 0.28 * v, 0.002, 0.1);
-      o.connect(og).connect(out);
-      o.start(t);
-      o.stop(t + 0.14);
-    }
-
-    function hat(t, v) {
-      const s = ctx.createBufferSource();
-      s.buffer = noise;
-      const hp = ctx.createBiquadFilter();
-      hp.type = "highpass";
-      hp.frequency.value = 7600;
-      const g = ctx.createGain();
-      env(g, t, 0.16 * v, 0.002, 0.045);
-      s.connect(hp).connect(g).connect(out);
-      s.start(t, Math.random() * 0.5);
-      s.stop(t + 0.07);
-    }
-
-    function chord(t, notes, dur) {
-      const f = ctx.createBiquadFilter();
-      f.type = "lowpass";
-      f.Q.value = 0.7;
-      f.frequency.setValueAtTime(520, t);
-      f.frequency.linearRampToValueAtTime(1500, t + dur * 0.35);
-      f.frequency.linearRampToValueAtTime(640, t + dur);
-      const g = ctx.createGain();
-      g.gain.setValueAtTime(0.0001, t);
-      g.gain.linearRampToValueAtTime(0.07, t + 0.09);
-      g.gain.setTargetAtTime(0.0001, t + dur - 0.3, 0.12);
-      f.connect(g).connect(out);
-      for (const n of notes)
-        for (const det of [-7, 7]) {
-          const o = ctx.createOscillator();
-          o.type = "sawtooth";
-          o.frequency.value = mtof(n);
-          o.detune.value = det + (Math.random() - 0.5) * 6;
-          o.connect(f);
-          o.start(t);
-          o.stop(t + dur + 0.1);
-        }
-      // A soft bell an octave up, on the fifth of the chord.
-      const b = ctx.createOscillator();
-      const bg = ctx.createGain();
-      b.type = "sine";
-      b.frequency.value = mtof(notes[2] + 12);
-      env(bg, t + SIX * 6, 0.05, 0.01, 1.1);
-      b.connect(bg).connect(out);
-      b.start(t + SIX * 6);
-      b.stop(t + SIX * 6 + 1.2);
-    }
-
-    function bass(t, n, dur) {
-      const o = ctx.createOscillator();
-      const g = ctx.createGain();
-      const f = ctx.createBiquadFilter();
-      o.type = "triangle";
-      o.frequency.value = mtof(n);
-      f.type = "lowpass";
-      f.frequency.value = 380;
-      g.gain.setValueAtTime(0.0001, t);
-      g.gain.exponentialRampToValueAtTime(0.42, t + 0.02);
-      g.gain.setTargetAtTime(0.0001, t + dur * 0.8, 0.08);
-      o.connect(f).connect(g).connect(out);
-      o.start(t);
-      o.stop(t + dur + 0.3);
-    }
-
-    function schedule() {
-      while (next < ctx.currentTime + 0.15) {
-        const s = step % 16;
-        const bar = Math.floor(step / 16) % 4;
-        const t = next + (s % 2 ? SIX * 0.16 : 0); // a little swing
-        if (KICK[s]) kick(t, KICK[s]);
-        if (SNARE[s]) snare(t, SNARE[s]);
-        if (HAT[s]) hat(t, HAT[s] * (0.75 + Math.random() * 0.25));
-        if (s === 0) {
-          chord(t, CHORDS[bar], SIX * 16);
-          bass(t, BASS[bar], SIX * 6);
-        }
-        if (s === 10) bass(t, BASS[bar] + (bar === 3 ? 7 : 0), SIX * 5);
-        next += SIX;
-        step++;
-      }
+    function idleLater() {
+      setTimeout(() => track === null && ctx.suspend(), 700);
     }
 
     return {
+      // The ridgeline listens while this is true.
       get playing() {
-        return playing;
+        return track !== null;
       },
-      async start() {
+      get track() {
+        return track;
+      },
+      // How far through the preview, 0 to 1.
+      get progress() {
+        return track !== null && clip.duration ? clip.currentTime / clip.duration : 0;
+      },
+      onChange(f) {
+        changed.add(f);
+      },
+      // play() and resume() run before the first await, inside the click,
+      // because Safari only lets a gesture start sound synchronously.
+      async play(url, code) {
         if (!ctx) init();
-        await ctx.resume();
-        if (playing) return;
-        playing = true;
-        step = 0;
-        next = ctx.currentTime + 0.08;
-        out.gain.cancelScheduledValues(ctx.currentTime);
-        out.gain.setTargetAtTime(0.8, ctx.currentTime, 0.06);
-        schedule();
-        timer = setInterval(schedule, 25);
+        track = code;
+        if (clip.src !== url) clip.src = url;
+        else clip.currentTime = 0;
+        gain.gain.cancelScheduledValues(ctx.currentTime);
+        gain.gain.setTargetAtTime(0.9, ctx.currentTime, 0.03);
+        const started = clip.play();
+        await Promise.all([ctx.resume(), started]).catch((err) => {
+          if (track === code) {
+            track = null;
+            emit();
+          }
+          throw err;
+        });
       },
       stop() {
-        if (!playing) return;
-        playing = false;
-        clearInterval(timer);
-        out.gain.cancelScheduledValues(ctx.currentTime);
-        out.gain.setTargetAtTime(0.0001, ctx.currentTime, 0.08);
-        setTimeout(() => !playing && ctx.suspend(), 700);
+        if (track === null) return;
+        track = null;
+        gain.gain.cancelScheduledValues(ctx.currentTime);
+        gain.gain.setTargetAtTime(0.0001, ctx.currentTime, 0.05);
+        setTimeout(() => track === null && clip.pause(), 250);
+        idleLater();
       },
       read() {
         if (!an) return null;
@@ -408,46 +276,66 @@
     };
   })();
 
-  /* Button on the plate, plus a chip that follows you while it plays. */
-  const beatBtn = scope.querySelector(".beat");
-  const beatNote = scope.querySelector(".beat-note");
+  /* A play button over each single's cover, plus a chip that follows you
+     while a preview plays. */
+  const trackBtns = Beat ? [...scope.querySelectorAll(".track-play")] : [];
   let chip = null;
-  function syncBeat() {
-    const on = !!(Beat && Beat.playing);
-    if (beatBtn) {
-      beatBtn.setAttribute("aria-pressed", on ? "true" : "false");
-      beatBtn.querySelector(".beat-label").textContent = on ? "Stop the beat" : "Play a beat";
+  let tick = 0;
+  function syncTracks() {
+    const track = Beat ? Beat.track : null;
+    let row = null;
+    for (const b of trackBtns) {
+      const mine = b.dataset.code === track;
+      const li = b.closest(".track");
+      b.setAttribute("aria-pressed", mine ? "true" : "false");
+      li.classList.toggle("is-playing", mine);
+      if (mine) row = li;
+      else li.style.removeProperty("--played");
     }
-    if (chip) chip.classList.toggle("is-on", on);
-    root.classList.toggle("beat-on", on);
+    if (chip) {
+      chip.classList.toggle("is-on", track !== null);
+      // While it fades out, the chip keeps the name it had.
+      if (track !== null) chip.lastElementChild.textContent = `Stop ${track}`;
+    }
+    root.classList.toggle("beat-on", track !== null);
+    // The playing row's hairline fills as its preview runs.
+    cancelAnimationFrame(tick);
+    if (row) {
+      const fill = () => {
+        row.style.setProperty("--played", Beat.progress.toFixed(4));
+        tick = requestAnimationFrame(fill);
+      };
+      fill();
+    }
   }
-  async function toggleBeat() {
-    if (!Beat) return;
-    if (Beat.playing) Beat.stop();
+  async function toggleTrack(e) {
+    const b = e.currentTarget;
+    if (Beat.track === b.dataset.code) Beat.stop();
     else {
+      const started = Beat.play(b.dataset.src, b.dataset.code);
+      syncTracks();
       try {
-        await Beat.start();
+        await started;
       } catch (_) {}
     }
-    syncBeat();
+    syncTracks();
   }
-  if (Beat && beatBtn) {
-    beatBtn.hidden = false;
-    if (beatNote) beatNote.hidden = false;
-    beatBtn.addEventListener("click", toggleBeat);
+  if (trackBtns.length) {
+    for (const b of trackBtns) {
+      b.hidden = false;
+      b.addEventListener("click", toggleTrack);
+    }
     chip = document.createElement("button");
     chip.type = "button";
     chip.className = "beat-chip";
     chip.innerHTML =
-      '<span class="beat-icon" aria-hidden="true"><i></i><i></i><i></i></span><span>Stop the beat</span>';
-    chip.addEventListener("click", toggleBeat);
-    document.body.append(chip);
-    document.addEventListener("visibilitychange", () => {
-      if (document.hidden && Beat.playing) {
-        Beat.stop();
-        syncBeat();
-      }
+      '<span class="beat-icon" aria-hidden="true"><i></i><i></i><i></i></span><span>Stop</span>';
+    chip.addEventListener("click", () => {
+      Beat.stop();
+      syncTracks();
     });
+    document.body.append(chip);
+    Beat.onChange(syncTracks);
   }
 
   /* ================================================================
@@ -532,7 +420,7 @@
     [S.matrix]: [4.3, 2.7],
     [S.galaxy]: [4.2, 2.5],
     [S.stars]: [3.6, 3.6],
-    [S.ridgeline]: [4.25, 2.4],
+    [S.ridgeline]: [4.7, 3.0],
     [S.globe]: [3.1, 3.1],
     [S.waves]: [4.1, 2.8],
     [S.router]: [4.4, 2.3],
@@ -552,7 +440,7 @@
     { d: 6.9, yaw: -0.24, pitch: 0.16, m: 0.1 }, // matrix
     { d: 6.7, yaw: 0, pitch: 0.42, m: 0.14 }, // galaxy
     { d: D0, yaw: 0, pitch: 0, m: 0.2 }, // stars
-    { d: 6.5, yaw: 0, pitch: 0.5, m: 0.1 }, // ridgeline
+    { d: 6.5, yaw: -0.785, pitch: 0.49, m: 0.1 }, // ridgeline, from its corner
     { d: 6.5, yaw: 0, pitch: 0.06, m: 0.12 }, // globe
     { d: 6.6, yaw: 0, pitch: 0.72, m: 0.1 }, // waves
     { d: D0, yaw: 0, pitch: 0, m: 0 }, // grid
@@ -1105,7 +993,9 @@
     return finish(sc, 62);
   }
 
-  // Music: a ridgeline spectrogram, rows of dots receding into depth.
+  // Music: a spectrogram as a waterfall, seen from its corner. Each row of
+  // dots is one moment, newest at the front, and frequency runs along x
+  // from low, at the near corner, to high.
   function genRidge() {
     const sc = alloc();
     const R = 46;
@@ -1114,7 +1004,7 @@
       for (let i = 0; i < C; i++) {
         const u = i / (C - 1);
         const v = j / (R - 1);
-        put(sc, (u - 0.5) * 3.9, -0.95 + v * 0.75, 1.25 - v * 2.5, 0.017, u, v, 0, 0);
+        put(sc, (u - 0.5) * 3.4, -0.55, 1.5 - v * 3.0, 0.017, u, v, 0, 0);
       }
     return finish(sc, 72);
   }
@@ -1724,15 +1614,17 @@ Pt scene(int sc, vec4 P, vec4 X, vec4 seed, float rev, float age) {
     } else if (sc == 7) {
       float u = X.x;
       float v = X.y;
-      float x = u * 2.0 - 1.0;
-      float env = exp(-pow(x / 0.42, 2.0));
+      // At rest: hills everywhere, tallest toward the low end.
+      float env = 0.25 + 0.75 * exp(-pow((u - 0.3) / 0.3, 2.0));
       float n1 = vnoise(vec2(u * 22.0 + v * 7.0, v * 6.1 + t * 0.5 * live));
       float n2 = vnoise(vec2(u * 57.0 - t * 0.7 * live, v * 13.0));
       float idle = env * (0.1 + 0.9 * n1 * n1) * (0.55 + 0.45 * n2) + 0.015 * n2;
       float spec = 0.0;
       if (uPlaying > 0.001) {
-        float fu = pow(abs(x), 0.62);
-        float fx = fu * 110.0;
+        // Low frequencies, where most of the music is, get most of the
+        // axis; the top stops near 16 kHz, where previews fall silent.
+        float fu = u * u;
+        float fx = fu * 96.0;
         int row = int(mod(uHead - floor(v * 63.0 + 0.5) + 64.0, 64.0));
         float s0 = texelFetch(uSpectro, ivec2(int(fx), row), 0).r;
         float s1 = texelFetch(uSpectro, ivec2(min(int(fx) + 1, 127), row), 0).r;

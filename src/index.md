@@ -80,9 +80,9 @@ Fig. 6. Ten thousand points, one for each star, and a brighter one for the day o
 
 ## Making beats {: data-scene="ridgeline" data-kicker="Music" }
 
-Fun fact: I once worked as a [music](https://open.spotify.com/artist/5e6x7QJXOGbkDEPpEOWm1w) [producer](https://music.apple.com/us/artist/1600939432) and YouTube [content](https://www.youtube.com/watch?v=kFlLzFuslfQ) [creator](https://www.youtube.com/watch?v=ISa10TrJK7w). In my free time you can find me making beats.
+Fun fact: I once worked as a [music producer](https://open.spotify.com/artist/5e6x7QJXOGbkDEPpEOWm1w) and [YouTube content creator](https://www.youtube.com/watch?v=kFlLzFuslfQ). In my free time you can find me making beats.
 
-<!-- beat -->
+<!-- music -->
 
 Fig. 7. A spectrogram drawn as ridgelines, newest at the front. Press play and it listens.
 {: .figcap }
