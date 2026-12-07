@@ -3020,12 +3020,12 @@ input[type="range"]::-moz-range-thumb {
   min-height: 350px;
 }
 [data-fig="pdf-model-lab"] {
-  min-height: 1120px;
+  min-height: 890px;
 }
 @media (min-width: 1152px) {
   /* wide bay: controls fit on fewer rows, graph stays one height */
   [data-fig="pdf-model-lab"] {
-    min-height: 945px;
+    min-height: 775px;
   }
 }
 
@@ -3048,7 +3048,7 @@ input[type="range"]::-moz-range-thumb {
     min-height: 365px;
   }
   [data-fig="pdf-model-lab"] {
-    min-height: 1320px;
+    min-height: 1125px;
   }
 }
 [data-fig="cls-memory"] {

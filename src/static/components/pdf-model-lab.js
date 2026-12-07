@@ -1260,5 +1260,9 @@
     cv.redraw = refresh;
     el.__lab = { S, provById };
     refresh();
+    // The stylesheet reserves room so the page doesn't jump while the lab
+    // loads. Once it has drawn, let it hug its content, so a short readout
+    // (a refused request, say) doesn't leave a blank band under it.
+    el.style.minHeight = "0";
   });
 })();
