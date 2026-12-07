@@ -2,6 +2,7 @@
 
 import gzip
 import hashlib
+import json
 import mimetypes
 import os
 import re
@@ -27,6 +28,10 @@ for dirpath, _, names in os.walk(ROOT):
         key = "/" + os.path.relpath(full, ROOT).replace(os.sep, "/")
         with open(full, "rb") as f:
             FILES[key] = f.read()
+
+# Old paths from `aliases:` front matter, each mapped by build.py to the page's
+# current URL. They answer with a 301 and the map itself is never served.
+REDIRECTS = json.loads(FILES.pop("/_redirects.json", b"{}"))
 
 ROUTES = {p: (b, ctype_for(p)) for p, b in FILES.items()}
 for p, b in FILES.items():
@@ -70,6 +75,19 @@ def cache_control_for(path):
 
 def app(environ, start_response):
     path = environ.get("PATH_INFO", "/")
+    moved = REDIRECTS.get(path)
+    if moved is not None:
+        query = environ.get("QUERY_STRING")
+        start_response(
+            "301 Moved Permanently",
+            [
+                ("Location", moved + ("?" + query if query else "")),
+                ("Content-Length", "0"),
+                # A day, not forever, so a move can still be undone.
+                ("Cache-Control", "public, max-age=86400"),
+            ],
+        )
+        return [b""]
     hit = ROUTES.get(path)
     if hit is None:
         start_response(

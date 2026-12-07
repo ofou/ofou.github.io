@@ -2037,6 +2037,30 @@ def ensure_vendors() -> None:
     print("vendors " + ", ".join(parts))
 
 
+REDIRECTS_FILE = "_redirects.json"
+
+
+def redirect_map(pages: list[Page]) -> dict[str, str]:
+    """Map each old path in a page's `aliases:` front matter to its current URL.
+
+    Written to _site/_redirects.json; server.py and the dev server answer those
+    paths with a 301. Every spelling a page answers to (/x/, /x, /x/index.html)
+    is listed, so a lookup is a plain dict get. Call it after every page is
+    written, so an alias can never hide a page that exists.
+    """
+    moved: dict[str, str] = {}
+    for page in pages:
+        for alias in page.meta.get("aliases") or []:
+            stem = str(alias).removesuffix("index.html").rstrip("/")
+            if not str(alias).startswith("/") or not stem:
+                raise SystemExit(f"{page.path.name}: bad alias {alias!r}")
+            if (OUT / stem.lstrip("/") / "index.html").exists():
+                raise SystemExit(f"{page.path.name}: alias {alias!r} is a live page")
+            for variant in (f"{stem}/", stem, f"{stem}/index.html"):
+                moved[variant] = page.url
+    return moved
+
+
 def main() -> None:
     bib = parse_bib((SRC / "references.bib").read_text(encoding="utf-8"))
     home, posts, projects = load_pages(bib)
@@ -2176,6 +2200,8 @@ def main() -> None:
             ]
         ),
     )
+    moved = redirect_map([home, *posts, *projects])
+    write(REDIRECTS_FILE, json.dumps(moved, indent=1, sort_keys=True) + "\n")
 
     print(
         f"built {len(posts)} posts, {len(projects)} projects → {OUT.relative_to(ROOT)}/"
@@ -2191,8 +2217,25 @@ def serve() -> None:
     import time
     from functools import partial
     from http.server import HTTPServer, SimpleHTTPRequestHandler
+    from urllib.parse import unquote
 
     class DevHandler(SimpleHTTPRequestHandler):
+        def send_head(self):
+            # Front-matter aliases answer with a 301, as server.py does.
+            path, _, query = self.path.partition("?")
+            try:
+                moved = json.loads((OUT / REDIRECTS_FILE).read_text(encoding="utf-8"))
+            except (OSError, ValueError):
+                moved = {}
+            target = moved.get(unquote(path))
+            if target is None:
+                return super().send_head()
+            self.send_response(301)
+            self.send_header("Location", target + (f"?{query}" if query else ""))
+            self.send_header("Content-Length", "0")
+            self.end_headers()
+            return None
+
         def end_headers(self):
             # Match production intent: allow conditional caching via ETag
             # (SimpleHTTPRequestHandler already emits Last-Modified/ETag).

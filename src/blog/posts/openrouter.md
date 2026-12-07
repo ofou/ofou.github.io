@@ -1,7 +1,9 @@
 ---
-title: "So, you want to attach a PDF on OpenRouter?"
-subtitle: What happens to a PDF between your request and the model, measured on Qwen4 across eight hosts
-date: 2026-08-25
+title: "So, you want to attach a PDF on OpenRouter using Qwen4?"
+subtitle: What happens to a PDF between your request and the model, measured across eight hosts
+date: 2026-12-07
+aliases:
+  - /blog/2026/08/25/so-you-want-to-attach-a-pdf-on-openrouter/
 categories:
   - LLMs
   - Evals
@@ -16,7 +18,7 @@ math: false
 figure: router
 ---
 
-# So, you want to attach a PDF on OpenRouter?
+# So, you want to attach a PDF on OpenRouter using Qwen4?
 
 OpenRouter's [PDF docs](https://openrouter.ai/docs/guides/overview/multimodal/pdfs) say you can send a PDF to any model. That's true in the sense that the request usually comes back with an answer. I wanted to know the rest: who actually reads the file, what that costs, and where it breaks.
 
