@@ -1,9 +1,10 @@
 ---
-title: "So, you want to attach a PDF on OpenRouter using Qwen4?"
+title: "So, you want to attach a PDF to OpenRouter using Qwen4?"
 subtitle: What happens to a PDF between your request and the model, measured across eight hosts
 date: 2026-12-07
 aliases:
   - /blog/2026/08/25/so-you-want-to-attach-a-pdf-on-openrouter/
+  - /blog/2026/12/07/so-you-want-to-attach-a-pdf-on-openrouter-using-qwen4/
 categories:
   - LLMs
   - Evals
@@ -18,7 +19,7 @@ math: false
 figure: router
 ---
 
-# So, you want to attach a PDF on OpenRouter using Qwen4?
+# So, you want to attach a PDF to OpenRouter using Qwen4?
 
 OpenRouter's [PDF docs](https://openrouter.ai/docs/guides/overview/multimodal/pdfs) say you can send a PDF to any model. That's true in the sense that the request usually comes back with an answer. I wanted to know the rest: who actually reads the file, what that costs, and where it breaks.
 
@@ -113,7 +114,7 @@ So I asked each host directly. I pinned it, set `engine: native`, turned off fal
 | AkashML | no | the same message as Makora |
 | Featherless | no | `400 The request was rejected as invalid.` |
 
-A ninth provider, Morph, was listed with 0% uptime for the previous day. It answered the PDF with a 400 about the request body, and I left it out of everything else.
+A ninth provider, Morph, was listed with 0% uptime for the previous day. It answered the PDF with a 400 about the request body, and I left it out of everything else. The other two of the eleven endpoints belong to PrimeIntellect, which runs three at different prices: `fast`, `flex` and a standard fp8 one. All three refused the PDF, and everywhere else in this post, pinning `primeintellect` by name reached the standard one.
 
 So two of the eight hosts take a PDF. The catalog doesn't say which, and if you read "no file input" on the model page you'd never think to try. The two that do accept a PDF also read it in very different ways, which I'll come back to.
 
