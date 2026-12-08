@@ -313,7 +313,7 @@ How the rows were run, all on December 7:
 - **Parser rows** weren't pinned. The router sent most of them to Io Net, after Venice answered with a 429 or a 400, and every cost in those rows is Io Net's, at $0.06. The parse happens before routing, so each parse came to the same token count on every provider that served it.
 - **Leaving out the engine** ran `mistral-ocr` every time, pinned or not. The metadata said so on each of those requests, and the fields, pages and tokens matched the `mistral-ocr` rows, so it has no row of its own here. The pinned ones are in the table under "What happens when you don't name an engine".
 - **Page images** were 100 dpi renders. I pinned the scan and the contract to each of the eight providers, and every provider that answered got the same fields and tokens: seven on the scan and five on the contract, while the rest refused or timed out, as described further down. Their cost is at $0.06 per million, what most providers charge. The résumé went once, unpinned, and Io Net answered after Venice refused its four images.
-- **Tokens** are `usage.input_tokens`, the input as billed, including 64 to 111 tokens for the instruction.
+- **Tokens** are the input as billed, including 64 to 111 tokens for the instruction. These runs used Chat Completions, which reports it as `usage.prompt_tokens`.
 - **Cost** includes the answer, 41 to 232 tokens depending on the document and the path, at the provider's output price of $0.29 to $0.36 per million. On each of the 247 requests where I logged the provider's own price, from `usage.cost_details`, OpenRouter billed 99% of it, plus $0.002 a page when OCR ran.
 - **Prompts** asked for JSON and nothing else. The contract's is below. The résumé's asked for the name, headline, city, current employer and page count, and the scan's for the title, who proclaimed it, the number of articles, the first sentence of Article 1 and the page count. A field counted as right when it held the expected value, such as Santiago for the city.
 
@@ -479,7 +479,7 @@ def billed_image_tokens(slug: str, png_b64: str) -> int:
     return input_tokens(slug, [ok, img]) - input_tokens(slug, [ok])
 ```
 
-I ran it on all eight providers with synthetic PNGs at seven sizes, from 425×550 up to 5100×6600, one of them the size of the scan's 100 dpi render. Every provider billed exactly the prediction plus two, at every size. Quantization made no difference either: the bf16 provider billed the same as the fp4 and fp8 ones, because the resizing happens before the weights are involved. The figure shows five of the seven sizes. Real pages bill the same way: the contract's 13 pages came to 12,071 input tokens on every provider that took them, which is 13 × 920 plus the 111-token instruction.
+I ran it on all eight providers with synthetic PNGs at seven sizes, from 425×550 up to 5100×6600, one of them the size of the scan's 100 dpi render. That was on Chat Completions, so the difference was in `usage.prompt_tokens`. Every provider billed exactly the prediction plus two, at every size. Quantization made no difference either: the bf16 provider billed the same as the fp4 and fp8 ones, because the resizing happens before the weights are involved. The figure shows five of the seven sizes. Real pages bill the same way: the contract's 13 pages came to 12,071 input tokens on every provider that took them, which is 13 × 920 plus the 111-token instruction.
 
 <div data-fig="pdf-bill-audit"></div>
 
