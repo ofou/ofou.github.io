@@ -36,7 +36,7 @@
         out: 0.29,
         file: false,
         err: "400 “File content not currently supported”",
-        maxImg: 681, // router bound; 480 small probes worked, 496 timed out; real pages failed 6 of 7 times
+        maxImg: 681, // router bound; 480 small probes worked, 496 timed out; real pages failed 6 of 8 times
         imgTimeout: true,
       },
       {
@@ -282,11 +282,11 @@
             leaf: "U1",
             path: [...pre, "U1"],
             cost: null,
-            odds: "6 of 7",
+            odds: "6 of 8",
             ifOk: bp,
             why: [
-              "with real page renders, six of seven requests that reached chutes failed: three pinned ones with a 504 inside an HTTP 200 after about three minutes, three unpinned ones with a 504 before the router moved on",
-              "the seventh, the same 13-page contract 50 minutes after a failure, took 139 s, got every field right and billed by the formula",
+              "with real page renders, six of eight requests that reached chutes failed: three pinned ones with a 504 inside an HTTP 200 after about three minutes, three unpinned ones with a 504 before the router moved on",
+              "the other two, the same 13-page contract 50 minutes after a failure and again the next day, took 139 s and 60 s, got every field right and billed by the formula",
               "synthetic test images of every size went through in the billing check, so it does take images",
             ],
             gate: "provider behavior (unpublished)",
