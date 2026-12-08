@@ -4,7 +4,9 @@
    each of the eight live hosts of qwen/qwen4-35b-a3b, the level where
    file support, image caps and timeouts actually differ. Every host
    fact here was measured on 2026-12-07; the router facts (5 MiB parser
-   cap, 25-file drop, no-engine default) were measured the same day. */
+   cap, 25-file drop, no-engine default) were measured the same day.
+   Nothing is sent: bills scale the measured requests, and a case that
+   was never sent shows as "not tested" instead of an outcome. */
 (function () {
   Fig.register("pdf-model-lab", function (el) {
     /* ---------- data ---------- */
@@ -122,13 +124,19 @@
     const CF_MB = 5.24; // cloudflare-ai: 5,240,002 bytes ok, 5,245,002 refused (5 MiB)
     const PREFLIGHT = 1536; // tokens the router counted per 64x64 test image before sending
     const PROMPT_TOK = 111; // the contract's instruction as billed (scan 69, résumé 64)
-    // Bills scale the contract's first requests (13 pages, no cache discount):
-    // prompt tokens on each file path, the answer's length on each path, and
-    // the 99% of list price that OpenRouter billed on every request. At 13
-    // pages they reproduce the post's contract table.
+    // Bills scale first requests (no cache discount): born-digital files
+    // scale the 13-page contract, scans the one-page scan. Each keeps the
+    // prompt tokens and the answer's length on its path, and OpenRouter
+    // billed 99% of the provider's price on every request (247 of 247 with
+    // cost_details), plus $0.002 a page when OCR ran. At 13 pages they
+    // reproduce the post's contract table; at one page, its scan table.
     const CONTRACT = { pages: 13, cf: 6356, ocr: 6137, venice: 6064, alibaba: 35507 };
     const OUT_TOK = { images: 190, cf: 205, ocr: 202, venice: 229, alibaba: 232 };
+    const SCAN = { pages: 1, prompt: 69, ocr: 2491, alibaba: 5695 };
+    const SCAN_OUT = { ocr: 84, alibaba: 75 };
     const BILLED = 0.99;
+    const OCR_FEE = 0.002; // $ per page, mistral-ocr
+    const ALI_FEE = 0.003; // $ per page, alibaba's listed parsing fee, never billed
 
     const LEAF = {
       G1: { r: 1, cls: "good", name: "best fidelity" },
@@ -144,11 +152,21 @@
       H2: { r: 11, cls: "err", name: "400/413 size" },
       H3: { r: 12, cls: "err", name: "400 count/ctx" },
       H4: { r: 13, cls: "err", name: "raise aspect" },
+      // not a leaf of the graph: a case I never sent, so no outcome is drawn
+      UT: { r: 14, cls: "untested", name: "not tested", hidden: true },
     };
+    const GRAPH_LEAVES = Object.keys(LEAF).filter((id) => !LEAF[id].hidden);
     function cssFill(expr) {
       const c = document.createElement("canvas").getContext("2d");
       c.fillStyle = expr;
       return c.fillStyle;
+    }
+    // a canvas can't see CSS variables, so a color-mix() of var()s comes back
+    // black; mix the two resolved colors here instead
+    function mix(a, b, t) {
+      const rgb = (s) => [1, 3, 5].map((i) => parseInt(cssFill(s).slice(i, i + 2), 16));
+      const [x, y] = [rgb(a), rgb(b)];
+      return "#" + x.map((v, i) => Math.round(v * t + y[i] * (1 - t)).toString(16).padStart(2, "0")).join("");
     }
     function leafPalette() {
       const g = (n) =>
@@ -156,10 +174,11 @@
       return {
         good: cssFill(g("--ok") || "#16a34a"),
         pricey: cssFill(g("--warn") || "#ca8a04"),
-        silent: cssFill("color-mix(in srgb, var(--warn) 40%, var(--fail) 60%)"),
+        silent: mix(g("--warn") || "#ca8a04", g("--fail") || "#dc2626", 0.4),
         undef: cssFill(g("--accent") || "#2d4fa1"),
         err: cssFill(g("--fail") || "#dc2626"),
         unpub: cssFill(g("--warn") || "#ca8a04"),
+        untested: cssFill(g("--mute") || "#777"),
       };
     }
     function withA(css, a) {
@@ -213,10 +232,22 @@
       return { wb, hb, tpp: (wb / FACTOR) * (hb / FACTOR) + 2 };
     };
     const bill = (u, tok, out) => (BILLED * (tok * u.inn + out * u.out)) / 1e6;
+    // a bill with its parts kept, so the readout can show the arithmetic
+    const priced = (u, tok, out, fee = 0) => ({ tok, out, fee, cost: bill(u, tok, out) + fee });
     const fileTok = (k, pages) =>
       ((CONTRACT[k] - PROMPT_TOK) / CONTRACT.pages) * pages + PROMPT_TOK;
-    const fileCost = (u, k, pages) => bill(u, fileTok(k, pages), OUT_TOK[k]);
-    const ocrCost = (u, pages) => fileCost(u, "ocr", pages) + 0.002 * pages;
+    const scanTok = (k, pages) => (SCAN[k] - SCAN.prompt) * pages + SCAN.prompt;
+    const filePriced = (u, k, pages, scan) =>
+      scan
+        ? priced(u, scanTok(k, pages), SCAN_OUT[k])
+        : priced(u, fileTok(k, pages), OUT_TOK[k]);
+    const ocrPriced = (u, pages, scan) => {
+      const r = filePriced(u, "ocr", pages, scan);
+      return priced(u, r.tok, r.out, OCR_FEE * pages);
+    };
+    // every attachment has the set number of pages
+    const docPages = (s) => s.pages * s.files;
+    const times = (a, b) => `${Math.round(a / b)}×`;
 
     function resolveProv(p, s) {
       if (s.route === "images") {
@@ -245,24 +276,26 @@
             why: [`${fmt(total)} visual tokens > ${p.name}'s ${fmtCtx(p.ctx)} window`],
             gate: "provider context window (published)",
           };
+        const bp = priced(p, total, OUT_TOK.images);
         if (p.imgTimeout)
           return {
             leaf: "U1",
             path: [...pre, "U1"],
             cost: null,
+            odds: "6 of 7",
+            ifOk: bp,
             why: [
-              "with real page renders chutes returned 504 on six of seven requests; the one that worked took 139 s",
+              "with real page renders, six of seven requests that reached chutes failed: three pinned ones with a 504 inside an HTTP 200 after about three minutes, three unpinned ones with a 504 before the router moved on",
+              "the seventh, the same 13-page contract 50 minutes after a failure, took 139 s, got every field right and billed by the formula",
               "synthetic test images of every size went through in the billing check, so it does take images",
             ],
             gate: "provider behavior (unpublished)",
           };
-        const cost = bill(p, total, OUT_TOK.images);
         if (s.dpi > 423)
           return {
             leaf: "S3",
             path: [...pre, "PIX", "S3"],
-            tok: total,
-            cost,
+            ...bp,
             why: [
               `${Math.round(8.5 * s.dpi)}×${Math.round(11 * s.dpi)} px is over the model's 16.7M px² budget: every provider resizes it to the 423 dpi grid`,
               "you upload the extra pixels and they are thrown away before encoding",
@@ -272,17 +305,17 @@
         return {
           leaf: "G1",
           path: [...pre, "PIX", "G1"],
-          tok: total,
-          cost,
+          ...bp,
           why: [
             `${s.pages} pages × ${fmt(tpp)} tokens + ${PROMPT_TOK} of prompt ≈ ${fmt(total)} tokens, ${((total / p.ctx) * 100).toFixed(1)}% of ${fmtCtx(p.ctx)}`,
-            "billed exactly as the preprocessing config predicts (+2 markers per image) on all eight providers",
+            "in the billing check, all eight providers billed exactly what the preprocessing config predicts, plus 2 markers per image",
           ],
           gate: "none, only published facts",
         };
       }
 
       const p0 = ["START", "ROUTE", "ENG"];
+      const n = docPages(s);
       if (s.engine === "cf" || s.engine === "ocr") {
         const pre = [...p0, "PIN", "PSZ"];
         if (s.engine === "cf" && s.mb > CF_MB)
@@ -301,10 +334,9 @@
             return {
               leaf: "S1",
               path: [...pre, "DOC", "S1"],
-              tok: 137,
-              cost: bill(p, 137, 113), // as measured: a 113-token answer
+              ...priced(p, 137, 113), // as measured on the scan: a 113-token answer
               why: [
-                "the free parser lifts the text layer; a scan has none, so the whole prompt came to 137 tokens",
+                "the free parser lifts the text layer; a scan has none, so the whole prompt came to 137 tokens on the one-page scan",
                 "the model returned empty fields and said the file looked empty; the response was an ordinary 200",
               ],
               gate: "parser behavior on scans (measured)",
@@ -312,9 +344,11 @@
           return {
             leaf: "Y1",
             path: [...pre, "DOC", "Y1"],
-            tok: fileTok("ocr", s.pages),
-            cost: ocrCost(p, s.pages),
-            why: ["OCR is the engine built for scans: correct, at $2 per 1,000 pages"],
+            ...ocrPriced(p, n, true),
+            why: [
+              "OCR read every field on the scan, at $2 per 1,000 pages on top of the tokens",
+              "page images and alibaba's native path read the same scan for less",
+            ],
             gate: "price list (published)",
           };
         }
@@ -323,10 +357,9 @@
           return {
             leaf: "S2",
             path: [...pre2, "S2"],
-            tok: fileTok("cf", 25),
-            cost: fileCost(p, "cf", 25),
+            ...filePriced(p, "cf", s.pages * 25),
             why: [
-              "only the last 25 files reach the model (with 30, files 6 to 30): HTTP 200, flat token count",
+              `only the last 25 files reach the model (with 30, files 6 to 30), so ${s.files} cost what 25 do: HTTP 200, and nothing says what was dropped`,
               "mistral-ocr read all 40 of 40 in the same test",
             ],
             gate: "parser attachment cap (unpublished)",
@@ -335,8 +368,7 @@
           return {
             leaf: "Y1",
             path: [...pre2, "Y1"],
-            tok: fileTok("ocr", s.pages),
-            cost: ocrCost(p, s.pages),
+            ...ocrPriced(p, n),
             why: [
               "correct fields, but the page count came back wrong (10 of 13 on the contract)",
               "the OCR fee was 98% of the bill: $0.026 of $0.0264 on 13 pages",
@@ -346,8 +378,7 @@
         return {
           leaf: "G3",
           path: [...pre2, "G3"],
-          tok: fileTok("cf", s.pages),
-          cost: fileCost(p, "cf", s.pages),
+          ...filePriced(p, "cf", n),
           why: [
             "every field and the page count right on the résumé and the contract",
             "text only: whatever the pages show visually does not arrive",
@@ -369,67 +400,78 @@
             ],
             gate: "provider file support (unpublished)",
           };
-        if (s.mb >= 32)
-          return p.bigFile === "413"
-            ? {
-                leaf: "H2",
-                path: [...pre, "NSZ", "H2"],
-                cost: null,
-                why: ["413 Request Entity Too Large on a 32 MB file (12 s); smaller sizes between 5 and 32 MB were not tried"],
-                gate: "provider size cap (unpublished)",
-              }
-            : {
-                leaf: "U1",
-                path: [...pre, "NSZ", "U1"],
-                cost: null,
-                why: ["“A Timeout Occurred” after 135 s on a 32 MB file"],
-                gate: "provider behavior (unpublished)",
-              };
-        if (s.files > p.maxFiles)
+        if (p.bigFile === "413" && s.mb > 25)
           return {
-            leaf: "H3",
-            path: [...pre, "NSZ", "NFC", "H3"],
+            leaf: "H2",
+            path: [...pre, "NSZ", "H2"],
             cost: null,
             why: [
-              p.id === "venice"
-                ? "venice: “At most, 5 file(s) …” on the 6th attachment"
-                : `20 files worked on ${p.name}; more were not tried`,
+              "venice's docs give 25 MB per file; a 32 MB file got 413 Request Entity Too Large after 12 s",
+              "sizes between 25 and 32 MB were not tried",
             ],
-            gate: "provider attachment cap (unpublished)",
+            gate: "provider size cap (its docs)",
           };
+        if (s.mb >= 32)
+          return {
+            leaf: "U1",
+            path: [...pre, "NSZ", "U1"],
+            cost: null,
+            why: ["“A Timeout Occurred” after 135 s on a 32 MB file, although alibaba's docs allow 150 MB"],
+            gate: "provider behavior (unpublished)",
+          };
+        if (s.files > p.maxFiles)
+          return p.id === "venice"
+            ? {
+                leaf: "H3",
+                path: [...pre, "NSZ", "NFC", "H3"],
+                cost: null,
+                why: ["venice: “At most, 5 file(s) …” on the 6th attachment"],
+                gate: "provider attachment cap (unpublished)",
+              }
+            : {
+                leaf: "UT",
+                path: [...pre, "NSZ", "NFC"],
+                cost: null,
+                why: [`20 files worked on ${p.name}; more were not tried, so I can't say what ${s.files} do`],
+                gate: "not tested",
+              };
         if (p.read === "text" && s.scan)
           return {
             leaf: "S1",
             path: [...pre, "NSZ", "NFC", "S1"],
-            tok: 83,
-            cost: bill(p, 83, 41), // as measured: a 41-token answer
+            ...priced(p, 83, 41), // as measured on the scan: a 41-token answer
             why: [
               "venice reads the text layer only: the scan came in as 83 tokens and every field came back empty",
             ],
-            gate: "provider ingestion (unpublished)",
+            gate: "provider ingestion (its docs)",
           };
-        if (p.read === "pages")
+        if (p.read === "pages") {
+          const r = filePriced(p, "alibaba", n, s.scan);
           return {
             leaf: "G1",
             path: [...pre, "NSZ", "NFC", "G1"],
-            tok: fileTok("alibaba", s.pages),
-            cost: fileCost(p, "alibaba", s.pages),
+            ...r,
             why: [
-              "alibaba looks at the pages: about 2,750 tokens per Letter page, three times the 100 dpi image route",
-              "it read the scan and described the contract's round stamp, which no text layer says",
+              s.scan
+                ? "alibaba looks at the pages: it read the one-page scan, a dense poster, as 5,695 tokens, every field right"
+                : "alibaba looks at the pages: about 2,750 tokens per Letter page, three times the 100 dpi image route",
+              s.scan
+                ? "the text-layer paths found nothing on the same scan"
+                : "it described the contract's stamp as round, which no text layer says",
+              `its docs list a parsing fee of $0.003 a page that OpenRouter didn't bill; with it, ≈ ${money(r.cost + ALI_FEE * n)}`,
             ],
-            gate: "provider ingestion (unpublished)",
+            gate: "provider ingestion (its docs)",
           };
+        }
         return {
           leaf: "G2",
           path: [...pre, "NSZ", "NFC", "G2"],
-          tok: fileTok("venice", s.pages),
-          cost: fileCost(p, "venice", s.pages),
+          ...filePriced(p, "venice", n),
           why: [
             "venice extracts the text layer itself: about 470 tokens per page, no parser fee",
             "it got every field on the contract, but called the 4-page résumé 1 page",
           ],
-          gate: "provider ingestion (unpublished)",
+          gate: "provider ingestion (its docs)",
         };
       }
 
@@ -439,22 +481,28 @@
         return {
           leaf: "Y1",
           path: [...p0, "DEF", "Y1"],
-          tok: fileTok("ocr", s.pages),
-          cost: ocrCost(p, s.pages),
+          ...ocrPriced(p, n, true),
           why: [
             "no engine means mistral-ocr for this model, on every provider, file-capable ones included",
-            "on a scan that is the right tool, at $2 per 1,000 pages",
+            "on a scan OCR reads the page, though page images and alibaba's native path read it for less",
           ],
           gate: "router default (documented, easy to miss)",
         };
+      const o = ocrPriced(p, n);
+      const cf = filePriced(p, "cf", n);
+      const nat = p.file ? filePriced(p, p.read === "pages" ? "alibaba" : "venice", n) : null;
       return {
         leaf: "S4",
         path: [...p0, "DEF", "S4"],
-        tok: fileTok("ocr", s.pages),
-        cost: ocrCost(p, s.pages),
+        ...o,
         why: [
           "no engine means mistral-ocr for this model, on every provider, file-capable ones included",
-          `≈ ${money(ocrCost(p, s.pages))} here vs ≈ ${money(fileCost(p, "cf", s.pages))} with cloudflare-ai named; 59× measured on the contract, both on io-net`,
+          // on venice the two cheap paths print the same; one ratio, not two
+          nat && money(nat.cost) === money(cf.cost)
+            ? `≈ ${money(o.cost)} here: about ${times(o.cost, cf.cost)} the ${money(cf.cost)} with cloudflare-ai or native named`
+            : `≈ ${money(o.cost)} here: ${times(o.cost, cf.cost)} the ${money(cf.cost)} with cloudflare-ai named` +
+              (nat ? `, ${times(o.cost, nat.cost)} the ${money(nat.cost)} with native` : ""),
+          "measured: 59× the free parser on the contract (io-net); pinned, 81× native on venice and 12× on alibaba (the résumé)",
         ],
         gate: "router default (documented, easy to miss)",
       };
@@ -469,7 +517,7 @@
     blurb.style.cssText =
       "margin:0 0 .45rem;font:11px/1.4 ui-monospace,SFMono-Regular,Menlo,monospace";
     blurb.textContent =
-      "one request, pinned to each of the eight live providers \u00B7 measured 2026-12-07";
+      "one request, pinned to each of the eight live providers \u00B7 bills scaled from requests measured 2026-12-07";
     top.appendChild(blurb);
 
     function chipRow(parent, label, options, get, set) {
@@ -735,7 +783,7 @@
       PIX: "> 423 dpi?",
       ENG: "engine?",
       SUPP: "file parts?",
-      NSZ: "< 32 MB?",
+      NSZ: "size ok?",
       NFC: "how it reads",
       PIN: "pinned? (no effect)",
       PSZ: "≤ 5 MiB (cf)?",
@@ -743,7 +791,7 @@
       FCT: "≤ 25 files?",
       DEF: "no engine",
     };
-    const UNP = new Set(["BUD", "SUPP", "NSZ", "NFC", "PSZ", "FCT"]);
+    const UNP = new Set(["BUD", "SUPP", "NSZ", "PSZ", "FCT"]);
     const EDGES = [
       ["START", "ROUTE", ""],
       ["ROUTE", "AR", "images"],
@@ -866,7 +914,7 @@
       ROUTE: "route?",
       SUPP: "files?",
       NFC: "reads",
-      NSZ: "< 32MB?",
+      NSZ: "size?",
       FCT: "\u2264 25?",
       DEF: "none",
     };
@@ -999,7 +1047,7 @@
         ctx_.textAlign = "left";
         ctx_.globalAlpha = 1;
       }
-      for (const id of Object.keys(LEAF)) {
+      for (const id of GRAPH_LEAVES) {
         const Lf = LEAF[id];
         const r = nodeRect(ctx_, id, L);
         const act = onPath.has(id);
@@ -1025,7 +1073,7 @@
       // box; on narrow figures the midpoint can land on a neighbour node.
       // When no spot on the line is clear, try the same spots just beside
       // it, and failing that take the one that covers the least box area.
-      const boxes = [...Object.keys(N), ...Object.keys(LEAF)].map((id) => nodeRect(ctx_, id, L));
+      const boxes = [...Object.keys(N), ...GRAPH_LEAVES].map((id) => nodeRect(ctx_, id, L));
       const covered = (x, y, tw) => {
         const x0 = x - tw / 2 - 3,
           x1 = x + tw / 2 + 3,
@@ -1169,10 +1217,14 @@
         ctx_.fillStyle = withA(LC, sel ? 0.22 : 0.12);
         ctx_.fillRect(chipX, y + 1.5, chipW, L.rh - 5);
         ctx_.strokeStyle = LC;
+        ctx_.setLineDash(LEAF[rr.leaf].hidden ? [3, 2] : []);
         ctx_.strokeRect(chipX + 0.5, y + 2, chipW - 1, L.rh - 6);
+        ctx_.setLineDash([]);
         ctx_.fillStyle = LC;
         ctx_.font = MONO;
-        let leaf = `[${LEAF[rr.leaf].r}] ${LEAF[rr.leaf].name}`;
+        let leaf = LEAF[rr.leaf].hidden
+          ? LEAF[rr.leaf].name
+          : `[${LEAF[rr.leaf].r}] ${LEAF[rr.leaf].name}${rr.odds ? ", " + rr.odds : ""}`;
         while (ctx_.measureText(leaf).width > chipW - 10 && leaf.length > 4)
           leaf = leaf.slice(0, -1);
         ctx_.fillText(leaf, chipX + 6, y + L.rh / 2);
@@ -1198,7 +1250,7 @@
       });
       ctx_.fillStyle = pal.mute;
       ctx_.font = "8.5px ui-monospace, monospace";
-      let foot = "\u25C6 takes a raw PDF \u00B7 measured 2026-12-07 \u00B7 click a row";
+      let foot = "\u25C6 takes a raw PDF \u00B7 dashed: not tested \u00B7 scaled from runs of 2026-12-07 \u00B7 click a row";
       while (ctx_.measureText(foot).width > W - 12 && foot.length > 8)
         foot = foot.slice(0, -1);
       ctx_.fillText(foot, 6, L.swY + rows.length * L.rh + 10);
@@ -1240,24 +1292,24 @@
       const c = leafPalette()[L.cls];
       ro.innerHTML = "";
       const badge = document.createElement("span");
-      badge.textContent = `${u.name.toUpperCase()} \u2192 [${L.r}] ${L.name.toUpperCase()}`;
+      badge.textContent = `${u.name.toUpperCase()} \u2192 ${L.hidden ? "" : `[${L.r}] `}${L.name.toUpperCase()}${res.odds ? ", " + res.odds : ""}`;
       badge.style.cssText = `display:inline-block;padding:.18rem .55rem;border:1.5px solid ${c};border-radius:3px;font:700 11px ui-monospace,monospace;color:${c};background:${withA(c, 0.12)};margin-bottom:.3rem`;
       ro.appendChild(badge);
       const bits = [];
-      if (S.route === "images" && res.cost != null) {
-        const { tpp } = imgTok(S);
-        bits.push(
-          `bill: ${fmt(res.tok)} tokens (${fmt(tpp)} per page) ≈ ${money(res.cost)}, ${((res.tok / u.ctx) * 100).toFixed(1)}% of a ${fmtCtx(u.ctx)} window`,
-        );
-      } else if (res.cost != null) {
-        // the file paths: page images' formula doesn't apply, even where
-        // the provider looks at the pages (alibaba)
-        bits.push(
-          `bill: ${fmt(res.tok)} tokens ≈ ${money(res.cost)} (scaled from the measured runs)`,
-        );
-      } else {
-        bits.push("bill: none, the request fails before anything is billed");
-      }
+      // the whole sum, so a reader can redo it: 99% of the provider's price
+      // for the tokens in and out, plus the OCR fee where OCR ran
+      const sum = (r) =>
+        `0.99 × (${fmt(r.tok)} in × $${u.inn} + ${fmt(r.out)} out × $${u.out}) per million` +
+        (r.fee ? ` + ${money(r.fee)} OCR fee (${fmt(r.fee / OCR_FEE)} pages)` : "") +
+        ` ≈ ${money(r.cost)}`;
+      // the file paths scale a measured request; page images follow the
+      // formula, even where the provider looks at the pages (alibaba)
+      const from = S.route === "images" ? "" : ` (scaled from the measured ${S.scan ? "scan" : "contract"})`;
+      if (res.cost != null) bits.push(`bill: ${sum(res)}${from}`);
+      else if (res.ifOk)
+        bits.push(`bill: none on the ${res.odds} requests that timed out; one that goes through bills by the formula, ${sum(res.ifOk)}`);
+      else if (L.hidden) bits.push("bill: unknown, this case was never sent");
+      else bits.push("bill: none, the request fails before anything is billed");
       bits.push(`decided by: ${res.gate}`);
       bits.push(
         `provider: ${u.quant}, ${fmtCtx(u.ctx)} context, $${u.inn}/M in, $${u.out}/M out (roster of 2026-12-07)`,

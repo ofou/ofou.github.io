@@ -1119,8 +1119,9 @@
 
   /* The PDF post: a stack of pages, the parser ring, four engine lanes
      (native, text, OCR, page images), the router hub and eight hosts on a
-     ring. The shader flies the pages; this geometry is mirrored there, so
-     change both together. */
+     ring. Page images bend around the parser ring, since the parser only
+     acts on file parts. The shader flies the pages; this geometry is
+     mirrored there, so change both together. */
   const RT_HUE = [0.04, 0.53, 0.76, 0.38];
   const RT_W = 0.36;
   const RT_H = 0.46;
@@ -1144,16 +1145,16 @@
       (w0 + w1) * a[2] + (w2 + w3) * b[2],
     ];
   };
-  // Hosts 1 and 6 take a raw PDF. Native pages mostly try a host that
-  // refuses them first and bounce; the other lanes go anywhere.
-  const rtFinal = (k, j) => (k === 0 ? (j % 2 === 0 ? 1 : 6) : (j * 3 + k * 2 + 1) % 8);
-  const rtFirst = (k, j) => {
-    if (k !== 0 || j === 1) return rtFinal(k, j);
-    const i = (j * 5 + 2) % 6;
-    return i < 1 ? 0 : i < 5 ? i + 1 : 7;
-  };
+  // Hosts 1 and 6 take a raw PDF. Unpinned, every native request I sent
+  // was refused by the same host first and answered by the same other
+  // one, so native pages all bounce off host 0 onto host 1. The other
+  // lanes go anywhere: their parse happens before routing.
+  const rtFinal = (k, j) => (k === 0 ? 1 : (j * 3 + k * 2 + 1) % 8);
+  const rtFirst = (k, j) => (k === 0 ? 0 : rtFinal(k, j));
+  // where the page-image lane passes the parser ring, outside its 0.5 radius
+  const RT_BY = [-0.62, -0.53, -0.53];
   function rtCenter(u, k, j) {
-    const C0 = [-0.62, 0, 0];
+    const C0 = k === 3 ? RT_BY : [-0.62, 0, 0];
     const H0 = [0.9, 0, 0];
     const lo = rtLane(k);
     const L0 = [-0.32, lo[1], lo[2]];
@@ -1329,14 +1330,17 @@
       }
     };
     rail((s) => rtCurve([-1.68, 0, 0], C0, s), Math.round(90 * q), 0.38, 0.1);
+    // the page-image lane's own way in, around the ring rather than through it
+    rail((s) => rtCurve([-1.68, 0, 0], RT_BY, s), Math.round(70 * q), RT_HUE[3], 0.55);
     for (let k = 0; k < 4; k++) {
       const lo = rtLane(k);
       const L0 = [-0.32, lo[1], lo[2]];
       const L1 = [0.42, lo[1], lo[2]];
+      const in0 = k === 3 ? RT_BY : C0;
       rail(
         (s) =>
           s < 0.22
-            ? rtCurve(C0, L0, s / 0.22)
+            ? rtCurve(in0, L0, s / 0.22)
             : s < 0.68
               ? L0.map((v, i) => v + (L1[i] - v) * ((s - 0.22) / 0.46))
               : rtCurve(L1, H0, (s - 0.68) / 0.32),
@@ -1450,18 +1454,17 @@ vec3 rtCurve(vec3 a, vec3 b, float s) {
     + 3.0 * q * s * s * (b - vec3(d, 0.0, 0.0)) + s * s * s * b;
 }
 int rtFinal(int k, int j) {
-  return k == 0 ? (j % 2 == 0 ? 1 : 6) : (j * 3 + k * 2 + 1) % 8;
+  return k == 0 ? 1 : (j * 3 + k * 2 + 1) % 8;
 }
 int rtFirst(int k, int j) {
-  if (k != 0 || j == 1) return rtFinal(k, j);
-  int i = (j * 5 + 2) % 6;
-  return i < 1 ? 0 : (i < 5 ? i + 1 : 7);
+  return k == 0 ? 0 : rtFinal(k, j);
 }
 float rtHue(int k) {
   return k == 0 ? 0.04 : (k == 1 ? 0.53 : (k == 2 ? 0.76 : 0.38));
 }
 vec3 rtCenter(float u, int k, int j) {
-  vec3 C0 = vec3(-0.62, 0.0, 0.0);
+  // Page images pass outside the parser ring (RT_BY in the JS).
+  vec3 C0 = k == 3 ? vec3(-0.62, -0.53, -0.53) : vec3(-0.62, 0.0, 0.0);
   vec3 H0 = vec3(0.9, 0.0, 0.0);
   vec3 L0 = vec3(-0.32, 0.0, 0.0) + rtLane(k);
   vec3 L1 = vec3(0.42, 0.0, 0.0) + rtLane(k);

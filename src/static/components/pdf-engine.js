@@ -55,7 +55,8 @@
       const pad = 10;
       const tight = w < 520;
       const bw = Math.min(158, Math.max(tight ? 90 : 112, (w - pad * 2 - 24) / 3.15));
-      const bh = tight ? 62 : 58;
+      // five lines a leaf: what it does, then the contract as measured
+      const bh = tight ? 80 : 76;
       const gap = Math.max(10, (w - pad * 2 - bw * 3) / 2);
       const left = pad + Math.max(0, (w - pad * 2 - bw * 3 - gap * 2) / 2);
       const leafY = h - bh - 14;
@@ -293,7 +294,7 @@
         col: H.native,
         dim: !uHot,
       });
-      edgeLabel((uBot[0] + mTop[0]) / 2, forkY - 9, "no", {
+      edgeLabel((uBot[0] + mTop[0]) / 2, forkY - 9, g.tight ? "no" : "no: Qwen4", {
         col: H.ocr,
         dim: !uHot,
       });
@@ -310,16 +311,21 @@
 
       box(
         g.N,
+        // the contract's bills: Venice, then Alibaba
         g.tight
           ? [
-              { t: "Provider reads PDF" },
-              { t: "raw bytes" },
-              { t: "cost: tokens", cost: true },
+              { t: "Provider" },
+              { t: "reads PDF" },
+              { t: "no parser fee", cost: true },
+              { t: "$0.0003\u20130.0022", cost: true },
+              { t: "13 of 13 pp" },
             ]
           : [
               { t: "Provider reads PDF" },
               { t: "raw bytes \u2192 provider" },
-              { t: "cost: input tokens", cost: true },
+              { t: "no parser fee", cost: true },
+              { t: "contract $0.0003\u20130.0022", cost: true },
+              { t: "13 of 13 pages" },
             ],
         {
           stroke: H.native,
@@ -333,14 +339,18 @@
         g.C,
         g.tight
           ? [
-              { t: "Text \u2192 markdown" },
-              { t: "blank on scans" },
-              { t: "cost: free", cost: true },
+              { t: "Text layer" },
+              { t: "scans: blank" },
+              { t: "no parser fee", cost: true },
+              { t: "$0.00045", cost: true },
+              { t: "13 of 13 pp" },
             ]
           : [
               { t: "Text layer \u2192 markdown" },
               { t: "blank on scans" },
-              { t: "cost: free", cost: true },
+              { t: "no parser fee", cost: true },
+              { t: "contract $0.00045", cost: true },
+              { t: "13 of 13 pages" },
             ],
         {
           stroke: H.cf,
@@ -355,13 +365,17 @@
         g.tight
           ? [
               { t: "OCR (scans)" },
-              { t: "before routing" },
-              { t: "cost: $2 / 1k pg", cost: true },
+              { t: "pre-routing" },
+              { t: "$2 / 1k pg", cost: true },
+              { t: "$0.0264", cost: true },
+              { t: "10 of 13 pp ✗" },
             ]
           : [
               { t: "OCR (scans / images)" },
               { t: "before routing" },
-              { t: "cost: US$2 / 1k pages", cost: true },
+              { t: "fee: $2 / 1k pages", cost: true },
+              { t: "contract $0.0264", cost: true },
+              { t: "10 of 13 pages ✗" },
             ],
         {
           stroke: H.ocr,
@@ -420,7 +434,7 @@
 
     Fig.caption(
       el,
-      "blue native \u00B7 sage text layer (blank on scans) \u00B7 ochre OCR \u00B7 terracotta: no engine named",
+      "blue native \u00B7 sage text layer (blank on scans) \u00B7 ochre OCR \u00B7 terracotta: no engine named \u00B7 contract: one 13-page request each, Dec 7, native from Venice to Alibaba \u00B7 pages: as the model reported them",
     );
     cv.redraw = () => {
       syncChips();
