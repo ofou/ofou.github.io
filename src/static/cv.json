@@ -273,7 +273,7 @@
     {
       "title": "1st Place, AI Builders Hackathon",
       "date": "2026-12-06",
-      "awarder": "Startup Hungary & MYNER",
+      "awarder": "Startup Hungary & Myner",
       "summary": "First of 20 teams in Budapest. A team of four built Twin, a privacy-first personal finance app for iPhone, in 40 hours and demonstrated it live. Built the on-device receipt OCR, Apple Pay capture through Shortcuts, merchant categories from Apple Maps, and answers to spending questions."
     },
     {
@@ -315,7 +315,7 @@
   "meta": {
     "canonical": "https://olivares.cl/cv.json",
     "version": "v2.2.0",
-    "lastModified": "2026-12-07T00:00:00Z",
+    "lastModified": "2026-12-09T00:00:00Z",
     "theme": "stackoverflow"
   }
 }
